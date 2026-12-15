@@ -225,7 +225,7 @@ class _InvoicesHistoryScreenState extends State<InvoicesHistoryScreen> {
                     onPressed: () async {
                       final text = await _buildReceiptText(inv, items);
                       await Clipboard.setData(ClipboardData(text: text));
-                      if (!context.mounted) return;
+                      if (!mounted) return;
                       ScaffoldMessenger.of(context).showSnackBar(
                         const SnackBar(content: Text('تم نسخ نص الإشعار للحافظة')),
                       );
@@ -252,6 +252,56 @@ class _InvoicesHistoryScreenState extends State<InvoicesHistoryScreen> {
                 ),
               ],
             ),
+            if ((inv['invoiceType'] as String? ?? '') == 'sale' ||
+                (inv['invoiceType'] as String? ?? '') == 'purchase') ...[
+              const SizedBox(height: 10),
+              SizedBox(
+                width: double.infinity,
+                child: OutlinedButton.icon(
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: AppTheme.paymentCrimson,
+                    side: BorderSide(color: AppTheme.paymentCrimson.withOpacity(0.6)),
+                    padding: const EdgeInsets.symmetric(vertical: 11),
+                  ),
+                  onPressed: () async {
+                    final confirm = await showDialog<bool>(
+                      context: context,
+                      builder: (dCtx) => AlertDialog(
+                        backgroundColor: AppTheme.cardDark,
+                        title: const Text('تأكيد مرتجع الفاتورة'),
+                        content: Text('هل تريد تسجيل مرتجع للفاتورة ${inv['invoiceNumber']} وتحديث المخزون والقيود؟'),
+                        actions: [
+                          TextButton(onPressed: () => Navigator.pop(dCtx, false), child: const Text('إلغاء')),
+                          FilledButton(
+                            style: FilledButton.styleFrom(backgroundColor: AppTheme.paymentCrimson),
+                            onPressed: () => Navigator.pop(dCtx, true),
+                            child: const Text('تأكيد المرتجع'),
+                          ),
+                        ],
+                      ),
+                    );
+                    if (confirm != true) return;
+                    try {
+                      await DatabaseService.instance.returnInvoice(invoiceId: invId);
+                      if (!mounted) return;
+                      Navigator.pop(context);
+                      await _load();
+                      if (!mounted) return;
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(content: Text('تم تسجيل المرتجع وتحديث المخزون والحسابات')),
+                      );
+                    } catch (e) {
+                      if (!mounted) return;
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(content: Text(e.toString().replaceFirst('Exception: ', ''))),
+                      );
+                    }
+                  },
+                  icon: const Icon(Icons.assignment_return, size: 18),
+                  label: const Text('مرتجع فاتورة'),
+                ),
+              ),
+            ],
           ],
         ),
       ),
