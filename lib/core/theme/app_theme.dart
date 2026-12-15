@@ -1,72 +1,52 @@
 import 'package:flutter/material.dart';
 
 class AppTheme {
-  static const Color primaryEmerald = Color(0xFF0F766E);
-  static const Color primaryDark = Color(0xFF0D1B2A);
-  static const Color accentAmber = Color(0xFFD97706);
-  static const Color surfaceLight = Color(0xFFF4F6F9);
-  static const Color surfaceDark = Color(0xFF0B1120);
-  static const Color cardDark = Color(0xFF151E32);
+  // الهوية العامة: داكن أنيق + ذهبي
+  static const Color bgDark = Color(0xFF0A0A0C);
+  static const Color panelDark = Color(0xFF141417);
+  static const Color cardDark = Color(0xFF1C1C21);
+  static const Color goldPrimary = Color(0xFFE5C158);
+  static const Color goldDeep = Color(0xFFB88A28);
 
-  static ThemeData get lightTheme => ThemeData(
-        useMaterial3: true,
-        brightness: Brightness.light,
-        colorScheme: ColorScheme.fromSeed(
-          seedColor: primaryEmerald,
-          primary: primaryEmerald,
-          secondary: accentAmber,
-          surface: surfaceLight,
-        ),
-        scaffoldBackgroundColor: surfaceLight,
-        cardTheme: CardTheme(
-          elevation: 0,
-          color: Colors.white,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(20),
-            side: BorderSide(color: Colors.grey.shade200),
-          ),
-        ),
-        appBarTheme: const AppBarTheme(
-          backgroundColor: Colors.transparent,
-          elevation: 0,
-          centerTitle: true,
-          titleTextStyle: TextStyle(
-            color: Color(0xFF0F172A),
-            fontSize: 19,
-            fontWeight: FontWeight.w800,
-          ),
-          iconTheme: IconThemeData(color: Color(0xFF0F172A)),
-        ),
-      );
+  // ألوان الأقسام والعمليات لمنع اللبس البصري
+  static const Color salesEmerald = Color(0xFF10B981);      // المبيعات: أخضر زمردي
+  static const Color salesEmeraldDark = Color(0xFF065F46);
+  static const Color purchasesBlue = Color(0xFF2563EB);     // المشتريات: أزرق ملكي
+  static const Color purchasesBlueDark = Color(0xFF1E3A8A);
+  static const Color receiptTeal = Color(0xFF059669);       // سند قبض: أخضر تحصيل
+  static const Color paymentCrimson = Color(0xFFE11D48);    // سند صرف: قرمزي
+  static const Color maintenanceAmber = Color(0xFFF59E0B);  // الصيانة: كهرماني دافئ
+  static const Color accountsGold = Color(0xFFE5C158);      // الحسابات: ذهبي
 
   static ThemeData get darkTheme => ThemeData(
         useMaterial3: true,
         brightness: Brightness.dark,
         colorScheme: ColorScheme.fromSeed(
-          seedColor: primaryEmerald,
+          seedColor: goldPrimary,
           brightness: Brightness.dark,
-          primary: const Color(0xFF2DD4BF),
-          secondary: const Color(0xFFFBBF24),
-          surface: surfaceDark,
+          primary: goldPrimary,
+          secondary: salesEmerald,
+          surface: bgDark,
         ),
-        scaffoldBackgroundColor: surfaceDark,
-        cardTheme: CardTheme(
+        scaffoldBackgroundColor: bgDark,
+        cardTheme: const CardThemeData(
           elevation: 0,
           color: cardDark,
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(20),
-            side: const BorderSide(color: Color(0xFF1E293B)),
+            borderRadius: BorderRadius.all(Radius.circular(18)),
+            side: BorderSide(color: Colors.white10),
           ),
         ),
         appBarTheme: const AppBarTheme(
-          backgroundColor: Colors.transparent,
+          backgroundColor: bgDark,
           elevation: 0,
           centerTitle: true,
           titleTextStyle: TextStyle(
             color: Colors.white,
-            fontSize: 19,
+            fontSize: 18,
             fontWeight: FontWeight.w800,
           ),
+          iconTheme: IconThemeData(color: Colors.white),
         ),
       );
 }
