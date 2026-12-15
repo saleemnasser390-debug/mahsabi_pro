@@ -794,6 +794,180 @@ class DatabaseService {
     return db.query('invoice_items', where: 'invoiceId = ?', whereArgs: [invoiceId], orderBy: 'id ASC');
   }
 
+  Future<void> recordVoucher({
+    required String voucherType, // 'receipt' (قبض من عميل) | 'payment' (صرف لمورد)
+    required int partyAccountId,
+    required int cashAccountId,
+    required double amount,
+    required String note,
+  }) async {
+    assertRole(['admin', 'cashier'], voucherType == 'receipt' ? 'إصدار سند قبض' : 'إصدار سند صرف');
+    if (amount <= 0) {
+      throw Exception('يرجى إدخال مبلغ صحيح أكبر من صفر');
+    }
+    final code = generateUniqueCode(voucherType == 'receipt' ? 'RCV' : 'PAY');
+    final cleanNote = note.trim().isEmpty
+        ? (voucherType == 'receipt' ? 'سند قبض من حساب' : 'سند صرف لحساب')
+        : note.trim();
+
+    if (voucherType == 'receipt') {
+      // استلام نقدي في الصندوق وتخفيض رصيد العميل المدين (دائن للعميل)
+      await postDoubleEntry(
+        debitAccountId: cashAccountId,
+        creditAccountId: partyAccountId,
+        amount: amount,
+        referenceType: 'receipt_voucher',
+        referenceId: code,
+        description: 'سند قبض ($code): $cleanNote',
+      );
+    } else {
+      // صرف نقدي من الصندوق وتخفيض رصيد المورد الدائن (مدين للمورد)
+      await postDoubleEntry(
+        debitAccountId: partyAccountId,
+        creditAccountId: cashAccountId,
+        amount: amount,
+        referenceType: 'payment_voucher',
+        referenceId: code,
+        description: 'سند صرف ($code): $cleanNote',
+      );
+    }
+  }
+
+  Future<void> returnInvoice({
+    required int invoiceId,
+    int? cashAccountId,
+  }) async {
+    assertRole(['admin', 'cashier'], 'مرتجع فاتورة');
+    final db = await database;
+    final invRows = await db.query('invoices', where: 'id = ?', whereArgs: [invoiceId]);
+    if (invRows.isEmpty) {
+      throw Exception('الفاتورة غير موجودة');
+    }
+    final inv = invRows.first;
+    final invType = inv['invoiceType'] as String? ?? 'sale';
+    final origCode = inv['invoiceNumber'] as String? ?? '$invoiceId';
+    if (origCode.startsWith('RET-')) {
+      throw Exception('هذه الفاتورة مسجلة مسبقاً كمرتجع');
+    }
+
+    final partyId = inv['partyAccountId'] as int?;
+    final total = ((inv['total'] as num?) ?? 0).toDouble();
+    final paidAmount = ((inv['paidAmount'] as num?) ?? 0).toDouble();
+    final creditRemaining = (total - paidAmount).clamp(0.0, double.infinity);
+    final items = await getInvoiceItems(invoiceId);
+    final retCode = generateUniqueCode('RET');
+    final now = DateTime.now().toIso8601String();
+
+    await db.transaction((txn) async {
+      final retInvId = await txn.insert('invoices', {
+        'invoiceNumber': retCode,
+        'invoiceType': 'return_$invType',
+        'partyAccountId': partyId,
+        'paymentMode': 'return',
+        'subtotal': total,
+        'discount': 0,
+        'total': total,
+        'paidAmount': paidAmount,
+        'createdAt': now,
+      });
+
+      for (final item in items) {
+        final pid = item['productId'] as int?;
+        final qty = (item['qty'] as int?) ?? 0;
+        final unitPrice = ((item['unitPrice'] as num?) ?? 0).toDouble();
+        await txn.insert('invoice_items', {
+          'invoiceId': retInvId,
+          'productId': pid,
+          'productName': item['productName'],
+          'qty': qty,
+          'unitPrice': unitPrice,
+          'lineTotal': qty * unitPrice,
+        });
+
+        if (qty > 0) {
+          if (invType == 'sale') {
+            if (pid != null) {
+              await txn.rawUpdate(
+                'UPDATE products SET stock = stock + ? WHERE id = ?',
+                [qty, pid],
+              );
+            } else if ((item['productName'] as String? ?? '').isNotEmpty) {
+              await txn.rawUpdate(
+                'UPDATE products SET stock = stock + ? WHERE name = ?',
+                [qty, item['productName']],
+              );
+            }
+          } else if (invType == 'purchase') {
+            if (pid != null) {
+              await txn.rawUpdate(
+                'UPDATE products SET stock = CASE WHEN stock - ? < 0 THEN 0 ELSE stock - ? END WHERE id = ?',
+                [qty, qty, pid],
+              );
+            } else if ((item['productName'] as String? ?? '').isNotEmpty) {
+              await txn.rawUpdate(
+                'UPDATE products SET stock = CASE WHEN stock - ? < 0 THEN 0 ELSE stock - ? END WHERE name = ?',
+                [qty, qty, item['productName']],
+              );
+            }
+          }
+        }
+      }
+    });
+
+    final daily = await getAccountByType('daily_cash');
+    final effectiveCashId = cashAccountId ?? daily?.id;
+    final revAcc = await getAccountByType('revenue');
+    final expAcc = await getAccountByType('expense');
+
+    if (invType == 'sale') {
+      if (paidAmount > 0 && effectiveCashId != null && revAcc?.id != null) {
+        await postDoubleEntry(
+          debitAccountId: revAcc!.id!,
+          creditAccountId: effectiveCashId,
+          amount: paidAmount,
+          referenceType: 'sale_return',
+          referenceId: retCode,
+          description: 'مرتجع مبيعات نقدي ($retCode) عن الفاتورة $origCode',
+          customDate: now,
+        );
+      }
+      if (creditRemaining > 0 && partyId != null && revAcc?.id != null) {
+        await postDoubleEntry(
+          debitAccountId: revAcc!.id!,
+          creditAccountId: partyId,
+          amount: creditRemaining,
+          referenceType: 'sale_return_credit',
+          referenceId: retCode,
+          description: 'تسوية ذمم مرتجع بيع آجل ($retCode) عن الفاتورة $origCode',
+          customDate: now,
+        );
+      }
+    } else if (invType == 'purchase') {
+      if (paidAmount > 0 && effectiveCashId != null && expAcc?.id != null) {
+        await postDoubleEntry(
+          debitAccountId: effectiveCashId,
+          creditAccountId: expAcc!.id!,
+          amount: paidAmount,
+          referenceType: 'purchase_return',
+          referenceId: retCode,
+          description: 'مرتجع مشتريات نقدي ($retCode) عن الفاتورة $origCode',
+          customDate: now,
+        );
+      }
+      if (creditRemaining > 0 && partyId != null && expAcc?.id != null) {
+        await postDoubleEntry(
+          debitAccountId: partyId,
+          creditAccountId: expAcc!.id!,
+          amount: creditRemaining,
+          referenceType: 'purchase_return_credit',
+          referenceId: retCode,
+          description: 'تسوية ذمم مرتجع شراء آجل ($retCode) عن الفاتورة $origCode',
+          customDate: now,
+        );
+      }
+    }
+  }
+
   static String generateUniqueCode(String prefix) {
     final now = DateTime.now();
     final micro = now.microsecondsSinceEpoch.toRadixString(36).toUpperCase();
