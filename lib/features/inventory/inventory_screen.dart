@@ -62,7 +62,7 @@ class _InventoryScreenState extends State<InventoryScreen> {
     _wholesaleCtrl.text = '0';
     _sellCtrl.text = '0';
     await _load();
-    if (!context.mounted) return;
+    if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(content: Text('تمت إضافة الصنف إلى المخزون بنجاح')),
     );
@@ -78,7 +78,7 @@ class _InventoryScreenState extends State<InventoryScreen> {
       buf.writeln('• ${p.name} — جملة: ${p.wholesalePrice.toStringAsFixed(0)} | قطاعي: ${p.sellPrice.toStringAsFixed(0)} (متوفر: ${p.stock})');
     }
     await Clipboard.setData(ClipboardData(text: buf.toString()));
-    if (!context.mounted) return;
+    if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(content: Text('تم نسخ قائمة الجملة للمشاركة عبر واتساب')),
     );
@@ -120,7 +120,7 @@ class _InventoryScreenState extends State<InventoryScreen> {
                 newStock: nextStock,
                 reason: reasonCtrl.text.trim().isEmpty ? 'تسوية جرد' : reasonCtrl.text.trim(),
               );
-              if (!context.mounted) return;
+              if (!mounted) return;
               Navigator.pop(context);
               await _load();
             },
