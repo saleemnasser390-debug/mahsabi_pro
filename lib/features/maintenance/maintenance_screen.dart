@@ -9,7 +9,7 @@ class MaintenanceScreen extends StatefulWidget {
 }
 
 class _MaintenanceScreenState extends State<MaintenanceScreen> {
-  List<Map<String, dynamic>> _tickets = [];
+  List> _tickets = [];
 
   static const statuses = {
     'checking': 'قيد الفحص',
@@ -27,6 +27,7 @@ class _MaintenanceScreenState extends State<MaintenanceScreen> {
 
   Future<void> _load() async {
     final rows = await DatabaseService.instance.getRepairs();
+    if (!mounted) return;
     setState(() => _tickets = rows);
   }
 
@@ -47,32 +48,67 @@ class _MaintenanceScreenState extends State<MaintenanceScreen> {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              TextField(controller: custCtrl, decoration: const InputDecoration(labelText: 'اسم العميل')),
+              TextField(
+                controller: custCtrl,
+                decoration: const InputDecoration(labelText: 'اسم العميل'),
+              ),
               const SizedBox(height: 8),
-              TextField(controller: phoneCtrl, keyboardType: TextInputType.phone, decoration: const InputDecoration(labelText: 'رقم الجوال')),
+              TextField(
+                controller: phoneCtrl,
+                keyboardType: TextInputType.phone,
+                decoration: const InputDecoration(labelText: 'رقم الجوال'),
+              ),
               const SizedBox(height: 8),
-              TextField(controller: devCtrl, decoration: const InputDecoration(labelText: 'نوع وموديل الجهاز')),
+              TextField(
+                controller: devCtrl,
+                decoration: const InputDecoration(labelText: 'نوع وموديل الجهاز'),
+              ),
               const SizedBox(height: 8),
-              TextField(controller: issueCtrl, decoration: const InputDecoration(labelText: 'العطل المطلوب إصلاحه')),
+              TextField(
+                controller: issueCtrl,
+                decoration: const InputDecoration(labelText: 'العطل المطلوب إصلاحه'),
+              ),
               const SizedBox(height: 8),
               Row(
                 children: [
-                  Expanded(child: TextField(controller: partsCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'تكلفة القطع'))),
+                  Expanded(
+                    child: TextField(
+                      controller: partsCtrl,
+                      keyboardType: TextInputType.number,
+                      decoration: const InputDecoration(labelText: 'تكلفة القطع'),
+                    ),
+                  ),
                   const SizedBox(width: 8),
-                  Expanded(child: TextField(controller: laborCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'أجور اليد'))),
+                  Expanded(
+                    child: TextField(
+                      controller: laborCtrl,
+                      keyboardType: TextInputType.number,
+                      decoration: const InputDecoration(labelText: 'أجور اليد'),
+                    ),
+                  ),
                 ],
               ),
               const SizedBox(height: 8),
-              TextField(controller: depCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'عربون مستلم في اليومية')),
+              TextField(
+                controller: depCtrl,
+                keyboardType: TextInputType.number,
+                decoration: const InputDecoration(labelText: 'عربون مستلم في اليومية'),
+              ),
             ],
           ),
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(context), child: const Text('إلغاء')),
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('إلغاء'),
+          ),
           FilledButton(
             onPressed: () async {
-              if (custCtrl.text.trim().isEmpty || devCtrl.text.trim().isEmpty) return;
-              final code = 'REP-${DateTime.now().millisecondsSinceEpoch.toString().substring(7)}';
+              if (custCtrl.text.trim().isEmpty || devCtrl.text.trim().isEmpty) {
+                return;
+              }
+              final code =
+                  'REP-${DateTime.now().millisecondsSinceEpoch.toString().substring(7)}';
               await DatabaseService.instance.createRepairTicket(
                 ticketCode: code,
                 customerName: custCtrl.text.trim(),
@@ -110,20 +146,33 @@ class _MaintenanceScreenState extends State<MaintenanceScreen> {
               itemCount: _tickets.length,
               itemBuilder: (context, i) {
                 final t = _tickets[i];
-                final totalEst = ((t['partsCost'] as num?) ?? 0).toDouble() + ((t['laborCost'] as num?) ?? 0).toDouble();
+                final totalEst = ((t['partsCost'] as num?) ?? 0).toDouble() +
+                    ((t['laborCost'] as num?) ?? 0).toDouble();
+                final deposit = ((t['paidDeposit'] as num?) ?? 0).toDouble();
                 return Card(
                   margin: const EdgeInsets.only(bottom: 10),
                   child: ListTile(
                     title: Text('${t['ticketCode']} • ${t['deviceInfo']}'),
-                    subtitle: Text('${t['customerName']} — ${t['issue']}
-تقديري: ${totalEst.toStringAsFixed(0)} | عربون: ${((t['paidDeposit'] as num?) ?? 0).toStringAsFixed(0)}'),
+                    subtitle: Text(
+                      '${t['customerName']} — ${t['issue']}\nتقديري: ${totalEst.toStringAsFixed(0)} | عربون: ${deposit.toStringAsFixed(0)}',
+                    ),
                     isThreeLine: true,
                     trailing: DropdownButton<String>(
-                      value: statuses.containsKey(t['status']) ? t['status'] : 'checking',
-                      items: statuses.entries.map((e) => DropdownMenuItem(value: e.key, child: Text(e.value))).toList(),
+                      value: statuses.containsKey(t['status'])
+                          ? t['status'] as String
+                          : 'checking',
+                      items: statuses.entries
+                          .map(
+                            (e) => DropdownMenuItem<String>(
+                              value: e.key,
+                              child: Text(e.value),
+                            ),
+                          )
+                          .toList(),
                       onChanged: (v) async {
                         if (v == null) return;
-                        await DatabaseService.instance.updateRepairStatus(t['id'] as int, v);
+                        await DatabaseService.instance
+                            .updateRepairStatus(t['id'] as int, v);
                         await _load();
                       },
                     ),
