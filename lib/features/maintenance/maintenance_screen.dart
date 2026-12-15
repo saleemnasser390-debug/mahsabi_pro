@@ -9,8 +9,7 @@ class MaintenanceScreen extends StatefulWidget {
 }
 
 class _MaintenanceScreenState extends State<MaintenanceScreen> {
-  List> _tickets = [];
-
+  List<Map<String, dynamic>> _tickets = [];
   static const statuses = {
     'checking': 'قيد الفحص',
     'waiting_part': 'بانتظار قطعة غيار',
