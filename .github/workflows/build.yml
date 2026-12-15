@@ -40,6 +40,21 @@ jobs:
             exit 1
           fi
 
+      - name: Bootstrap modern Android & Gradle files
+        working-directory: ${{ steps.locate.outputs.project_dir }}
+        run: |
+          mkdir -p /tmp/mahsabi_backup
+          cp -r lib /tmp/mahsabi_backup/lib
+          cp pubspec.yaml /tmp/mahsabi_backup/pubspec.yaml
+          [ -d assets ] && cp -r assets /tmp/mahsabi_backup/assets || true
+
+          flutter create --org com.mahsabi.pro --project-name mahsabi_pro .
+
+          rm -rf lib
+          cp -r /tmp/mahsabi_backup/lib lib
+          cp /tmp/mahsabi_backup/pubspec.yaml pubspec.yaml
+          [ -d /tmp/mahsabi_backup/assets ] && cp -r /tmp/mahsabi_backup/assets assets || true
+
       - name: Install dependencies
         working-directory: ${{ steps.locate.outputs.project_dir }}
         run: flutter pub get
@@ -58,3 +73,4 @@ jobs:
           name: mahsabi-pro-release-apk
           path: ${{ steps.locate.outputs.project_dir }}/build/app/outputs/flutter-apk/app-release.apk
           retention-days: 14
+          
