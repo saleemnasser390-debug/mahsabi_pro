@@ -851,6 +851,8 @@ class _AccountsScreenState extends State<AccountsScreen> {
                       TextButton.icon(
                         onPressed: () async {
                           await _showAddPartyDialog(defaultType: filterType, title: addTitle);
+                          await _loadAccounts();
+                          if (!context.mounted) return;
                           setS(() {});
                         },
                         icon: const Icon(Icons.add, color: AppTheme.goldPrimary),
