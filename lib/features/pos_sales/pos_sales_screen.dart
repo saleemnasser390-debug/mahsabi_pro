@@ -107,6 +107,7 @@ class _PosSalesScreenState extends State<PosSalesScreen> {
         _saving = false;
       });
       await _loadData();
+      if (!context.mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           backgroundColor: AppTheme.salesEmeraldDark,
@@ -237,7 +238,7 @@ class _PosSalesScreenState extends State<PosSalesScreen> {
                           trailing: Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              Text('${((it['qty'] as int) * (it['unitPrice'] as double)).toStringAsFixed(0)}'),
+                              Text(((it['qty'] as int) * (it['unitPrice'] as double)).toStringAsFixed(0)),
                               IconButton(
                                 icon: const Icon(Icons.delete_outline, size: 19, color: Colors.redAccent),
                                 onPressed: () => setState(() => _cart.removeAt(idx)),
