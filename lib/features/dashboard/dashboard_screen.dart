@@ -117,9 +117,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
               tooltip: 'تسجيل الخروج',
               onPressed: () async {
                 DatabaseService.logout();
-                if (!mounted) return;
+                if (!context.mounted) return;
                 Navigator.of(context).pushAndRemoveUntil(
-                  MaterialPageRoute(builder: (_) => const MahsabiApp()),
+                  MaterialPageRoute(builder: (_) => const MahsabiProApp()),
                   (route) => false,
                 );
               },
