@@ -4,8 +4,8 @@ class AccountModel {
   final String code;
   final String type; // daily_cash, main_cash, bank, customer, supplier, expense, revenue
   final double openingBalance;
-  final bool openingIsDebit; // true = مدين (له/أصل), false = دائن (عليه/التزام)
-  final double currentBalance; // موجب = مدين لك، سالب = دائن لك
+  final bool openingIsDebit;
+  final double currentBalance; // موجب = مدين (لك)، سالب = دائن (عليك)
 
   AccountModel({
     this.id,
@@ -16,6 +16,11 @@ class AccountModel {
     this.openingIsDebit = true,
     this.currentBalance = 0,
   });
+
+  bool get isDebit => currentBalance >= 0;
+
+  /// تسمية واضحة ومباشرة لحالة الرصيد: مدين (لك) أو دائن (عليك)
+  String get balanceDirectionLabel => currentBalance >= 0 ? 'مدين (لك)' : 'دائن (عليك)';
 
   Map<String, dynamic> toMap() => {
         'id': id,
@@ -41,7 +46,7 @@ class AccountModel {
 class LedgerEntryModel {
   final int? id;
   final int accountId;
-  final String referenceType; // sale, purchase, receipt, payment, transfer, repair, adjustment
+  final String referenceType;
   final String referenceId;
   final String description;
   final double debit;
@@ -58,17 +63,6 @@ class LedgerEntryModel {
     this.credit = 0,
     required this.createdAt,
   });
-
-  Map<String, dynamic> toMap() => {
-        'id': id,
-        'accountId': accountId,
-        'referenceType': referenceType,
-        'referenceId': referenceId,
-        'description': description,
-        'debit': debit,
-        'credit': credit,
-        'createdAt': createdAt,
-      };
 
   factory LedgerEntryModel.fromMap(Map<String, dynamic> m) => LedgerEntryModel(
         id: m['id'] as int?,
@@ -104,8 +98,6 @@ class ProductModel {
     required this.stock,
     this.minStock = 3,
   });
-
-  bool get isLowStock => stock <= minStock;
 
   Map<String, dynamic> toMap() => {
         'id': id,
