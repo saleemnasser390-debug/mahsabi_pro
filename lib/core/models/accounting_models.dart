@@ -2,10 +2,10 @@ class AccountModel {
   final int? id;
   final String name;
   final String code;
-  final String type; // daily_cash, main_cash, bank, customer, supplier, expense, revenue
+  final String type;
   final double openingBalance;
   final bool openingIsDebit;
-  final double currentBalance; // موجب = مدين (لك)، سالب = دائن (عليك)
+  final double currentBalance;
 
   AccountModel({
     this.id,
@@ -18,8 +18,6 @@ class AccountModel {
   });
 
   bool get isDebit => currentBalance >= 0;
-
-  /// تسمية واضحة ومباشرة لحالة الرصيد: مدين (لك) أو دائن (عليك)
   String get balanceDirectionLabel => currentBalance >= 0 ? 'مدين (لك)' : 'دائن (عليك)';
 
   Map<String, dynamic> toMap() => {
@@ -83,6 +81,7 @@ class ProductModel {
   final String category;
   final String barcode;
   final double buyPrice;
+  final double wholesalePrice;
   final double sellPrice;
   final int stock;
   final int minStock;
@@ -94,10 +93,11 @@ class ProductModel {
     required this.category,
     this.barcode = '',
     required this.buyPrice,
+    double? wholesalePrice,
     required this.sellPrice,
     required this.stock,
     this.minStock = 3,
-  });
+  }) : wholesalePrice = wholesalePrice ?? sellPrice;
 
   Map<String, dynamic> toMap() => {
         'id': id,
@@ -106,6 +106,7 @@ class ProductModel {
         'category': category,
         'barcode': barcode,
         'buyPrice': buyPrice,
+        'wholesalePrice': wholesalePrice,
         'sellPrice': sellPrice,
         'stock': stock,
         'minStock': minStock,
@@ -118,8 +119,69 @@ class ProductModel {
         category: m['category'] as String? ?? 'عام',
         barcode: m['barcode'] as String? ?? '',
         buyPrice: (m['buyPrice'] as num?)?.toDouble() ?? 0.0,
+        wholesalePrice: (m['wholesalePrice'] as num?)?.toDouble() ?? ((m['sellPrice'] as num?)?.toDouble() ?? 0.0),
         sellPrice: (m['sellPrice'] as num?)?.toDouble() ?? 0.0,
         stock: (m['stock'] as int?) ?? 0,
         minStock: (m['minStock'] as int?) ?? 3,
+      );
+}
+
+class StoreSettingsModel {
+  final String shopName;
+  final String phone;
+  final String phone2;
+  final String address;
+  final String receiptFooter;
+  final double sarRate;
+  final double usdRate;
+  final bool requireLogin;
+
+  const StoreSettingsModel({
+    required this.shopName,
+    required this.phone,
+    required this.phone2,
+    required this.address,
+    required this.receiptFooter,
+    required this.sarRate,
+    required this.usdRate,
+    required this.requireLogin,
+  });
+
+  factory StoreSettingsModel.fromMap(Map<String, dynamic> m) => StoreSettingsModel(
+        shopName: m['shopName'] as String? ?? 'محاسبي برو للجوالات والصيانة',
+        phone: m['phone'] as String? ?? '',
+        phone2: m['phone2'] as String? ?? '',
+        address: m['address'] as String? ?? '',
+        receiptFooter: m['receiptFooter'] as String? ?? 'شكراً لتعاملكم معنا • يرجى الاحتفاظ بالسند للمراجعة',
+        sarRate: (m['sarRate'] as num?)?.toDouble() ?? 1.0,
+        usdRate: (m['usdRate'] as num?)?.toDouble() ?? 1.0,
+        requireLogin: ((m['requireLogin'] as int?) ?? 0) == 1,
+      );
+}
+
+class AppUserModel {
+  final int? id;
+  final String username;
+  final String fullName;
+  final String role;
+  final String passwordHash;
+  final bool isActive;
+
+  AppUserModel({
+    this.id,
+    required this.username,
+    required this.fullName,
+    required this.role,
+    required this.passwordHash,
+    this.isActive = true,
+  });
+
+  factory AppUserModel.fromMap(Map<String, dynamic> m) => AppUserModel(
+        id: m['id'] as int?,
+        username: m['username'] as String,
+        fullName: m['fullName'] as String,
+        role: m['role'] as String? ?? 'cashier',
+        passwordHash: m['passwordHash'] as String,
+        isActive: ((m['isActive'] as int?) ?? 1) == 1,
       );
 }
