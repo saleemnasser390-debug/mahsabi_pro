@@ -5,7 +5,6 @@ import 'package:share_plus/share_plus.dart';
 import '../database/database_service.dart';
 
 class ExportService {
-  /// تصدير نسخة احتياطية كاملة بصيغة JSON قابلة للاستعادة ومشاركة الملف
   static Future<void> exportFullJsonBackup() async {
     final db = await DatabaseService.instance.database;
     final payload = {
@@ -25,15 +24,14 @@ class ExportService {
     await Share.shareXFiles([XFile(file.path)], text: 'نسخة احتياطية كاملة لنظام محاسبي برو');
   }
 
-  /// تصدير كشف الحسابات والأرصدة بصيغة CSV متوافقة مع Excel ويدعم العربية (UTF-8 BOM)
   static Future<void> exportAccountsCsv() async {
     final accounts = await DatabaseService.instance.getAccounts();
     final buffer = StringBuffer();
-    buffer.write('\uFEFF'); // UTF-8 BOM لظهور العربية بشكل سليم في Excel
-    buffer.writeln('رقم الحساب,اسم الحساب,النوع,الرصيد الصافي,الوضع المحاسبي');
+    buffer.write('\uFEFF');
+    buffer.writeln('رقم الحساب,اسم الحساب,النوع,الرصيد الصافي,الحالة');
     for (final a in accounts) {
       final status = a.currentBalance >= 0 ? 'مدين (لك)' : 'دائن (عليك)';
-      buffer.writeln('"${a.code}","${a.name}","${a.type}",${a.currentBalance.toStringAsFixed(2)},"$status"');
+      buffer.writeln('"${a.code}","${a.name}","${a.type}",${a.currentBalance.abs().toStringAsFixed(2)},"$status"');
     }
     final dir = await getTemporaryDirectory();
     final file = File('${dir.path}/accounts_report_${DateTime.now().millisecondsSinceEpoch}.csv');
