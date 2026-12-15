@@ -1,0 +1,60 @@
+name: Build Mahsabi Pro APK
+
+on:
+  push:
+    branches: [ "main", "master" ]
+  pull_request:
+    branches: [ "main", "master" ]
+  workflow_dispatch:
+
+jobs:
+  build-android:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.24.5'
+          channel: 'stable'
+          cache: true
+
+      - name: Locate Flutter project directory
+        id: locate
+        run: |
+          if [ -f "pubspec.yaml" ]; then
+            echo "project_dir=." >> "$GITHUB_OUTPUT"
+          elif [ -f "mahsabi_pro/pubspec.yaml" ]; then
+            echo "project_dir=mahsabi_pro" >> "$GITHUB_OUTPUT"
+          else
+            echo "Could not find pubspec.yaml"
+            exit 1
+          fi
+
+      - name: Install dependencies
+        working-directory: ${{ steps.locate.outputs.project_dir }}
+        run: flutter pub get
+
+      - name: Run Flutter analyze
+        working-directory: ${{ steps.locate.outputs.project_dir }}
+        run: flutter analyze
+
+      - name: Build release APK
+        working-directory: ${{ steps.locate.outputs.project_dir }}
+        run: flutter build apk --release
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: mahsabi-pro-release-apk
+          path: ${{ steps.locate.outputs.project_dir }}/build/app/outputs/flutter-apk/app-release.apk
+          retention-days: 14
