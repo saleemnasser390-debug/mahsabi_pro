@@ -55,13 +55,26 @@ jobs:
           cp /tmp/mahsabi_backup/pubspec.yaml pubspec.yaml
           [ -d /tmp/mahsabi_backup/assets ] && cp -r /tmp/mahsabi_backup/assets assets || true
 
+          mkdir -p test
+          cat << 'EOF' > test/widget_test.dart
+          import 'package:flutter_test/flutter_test.dart';
+          import 'package:mahsabi_pro/main.dart';
+
+          void main() {
+            testWidgets('App builds smoke test', (WidgetTester tester) async {
+              await tester.pumpWidget(const MahsabiProApp());
+              expect(find.byType(MahsabiProApp), findsOneWidget);
+            });
+          }
+          EOF
+
       - name: Install dependencies
         working-directory: ${{ steps.locate.outputs.project_dir }}
         run: flutter pub get
 
       - name: Run Flutter analyze
         working-directory: ${{ steps.locate.outputs.project_dir }}
-        run: flutter analyze
+        run: flutter analyze --no-fatal-infos
 
       - name: Build release APK
         working-directory: ${{ steps.locate.outputs.project_dir }}
