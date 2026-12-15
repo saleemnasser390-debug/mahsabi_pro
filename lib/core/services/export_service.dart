@@ -9,8 +9,10 @@ class ExportService {
     final db = await DatabaseService.instance.database;
     final payload = {
       'app': 'mahsabi_pro',
-      'version': 2,
+      'version': 3,
       'exportedAt': DateTime.now().toIso8601String(),
+      'store_settings': await db.query('store_settings'),
+      'app_users': await db.query('app_users'),
       'accounts': await db.query('accounts'),
       'ledger_entries': await db.query('ledger_entries'),
       'products': await db.query('products'),
@@ -25,9 +27,11 @@ class ExportService {
   }
 
   static Future<void> exportAccountsCsv() async {
+    final settings = await DatabaseService.instance.getStoreSettings();
     final accounts = await DatabaseService.instance.getAccounts();
     final buffer = StringBuffer();
-    buffer.write('\uFEFF');
+    buffer.write('﻿');
+    buffer.writeln('"المتجر: ${settings.shopName}","الجوال: ${settings.phone}","العنوان: ${settings.address}"');
     buffer.writeln('رقم الحساب,اسم الحساب,النوع,الرصيد الصافي,الحالة');
     for (final a in accounts) {
       final status = a.currentBalance >= 0 ? 'مدين (لك)' : 'دائن (عليك)';
