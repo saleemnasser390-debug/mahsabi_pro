@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../../core/database/database_service.dart';
 import '../../core/models/accounting_models.dart';
+import '../../core/services/export_service.dart';
 import '../../core/theme/app_theme.dart';
 
 class SettingsScreen extends StatefulWidget {
@@ -175,6 +176,63 @@ class _SettingsScreenState extends State<SettingsScreen> {
     );
   }
 
+  Future<void> _showRestoreBackupDialog() async {
+    final jsonCtrl = TextEditingController();
+    await showDialog(
+      context: context,
+      builder: (_) => AlertDialog(
+        backgroundColor: AppTheme.cardDark,
+        title: const Text('استعادة نسخة احتياطية JSON'),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'سيتم استبدال البيانات الحالية بمحتوى النسخة الاحتياطية. الصق نص ملف JSON هنا:',
+                style: TextStyle(fontSize: 12.5, color: Colors.white70),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: jsonCtrl,
+                maxLines: 6,
+                decoration: const InputDecoration(
+                  labelText: 'محتوى JSON',
+                  hintText: '{"app": "mahsabi_pro", ...}',
+                ),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context), child: const Text('إلغاء')),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: AppTheme.goldPrimary, foregroundColor: Colors.black),
+            onPressed: () async {
+              final raw = jsonCtrl.text.trim();
+              if (raw.isEmpty) return;
+              try {
+                await ExportService.restoreJsonBackupString(raw);
+                if (!mounted) return;
+                Navigator.pop(context);
+                await _loadAll();
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(content: Text('تمت استعادة النسخة الاحتياطية بنجاح')),
+                );
+              } catch (e) {
+                if (!mounted) return;
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(content: Text(e.toString().replaceFirst('Exception: ', ''))),
+                );
+              }
+            },
+            child: const Text('استعادة الآن', style: TextStyle(fontWeight: FontWeight.bold)),
+          ),
+        ],
+      ),
+    );
+  }
+
   String _roleAr(String role) {
     switch (role) {
       case 'admin':
@@ -272,6 +330,48 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           icon: const Icon(Icons.save),
                           label: const Text('حفظ إعدادات المتجر', style: TextStyle(fontWeight: FontWeight.bold)),
                         ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 16),
+                Container(
+                  padding: const EdgeInsets.all(14),
+                  decoration: BoxDecoration(
+                    color: AppTheme.panelDark,
+                    borderRadius: BorderRadius.circular(18),
+                    border: Border.all(color: Colors.white12),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      const Text(
+                        'النسخ الاحتياطي والاستعادة (JSON)',
+                        style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15, color: AppTheme.goldPrimary),
+                      ),
+                      const SizedBox(height: 10),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: OutlinedButton.icon(
+                              onPressed: () => ExportService.exportFullJsonBackup(),
+                              icon: const Icon(Icons.backup, size: 18),
+                              label: const Text('تصدير نسخة'),
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: FilledButton.icon(
+                              style: FilledButton.styleFrom(
+                                backgroundColor: AppTheme.goldPrimary,
+                                foregroundColor: Colors.black,
+                              ),
+                              onPressed: _showRestoreBackupDialog,
+                              icon: const Icon(Icons.restore, size: 18),
+                              label: const Text('استعادة JSON', style: TextStyle(fontWeight: FontWeight.bold)),
+                            ),
+                          ),
+                        ],
                       ),
                     ],
                   ),
