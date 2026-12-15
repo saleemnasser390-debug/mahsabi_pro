@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../../core/database/database_service.dart';
 import '../../core/models/accounting_models.dart';
+import '../../core/theme/app_theme.dart';
 
 class PosSalesScreen extends StatefulWidget {
   const PosSalesScreen({super.key});
@@ -17,7 +18,7 @@ class _PosSalesScreenState extends State<PosSalesScreen> {
 
   int? _selectedCustomerId;
   int? _selectedCashAccountId;
-  String _paymentMode = 'cash'; // cash, credit, partial
+  String _paymentMode = 'cash';
   final _discountCtrl = TextEditingController(text: '0');
   final _paidCtrl = TextEditingController(text: '0');
   String _search = '';
@@ -35,7 +36,7 @@ class _PosSalesScreenState extends State<PosSalesScreen> {
     final daily = await DatabaseService.instance.getAccounts(type: 'daily_cash');
     final banks = await DatabaseService.instance.getAccounts(type: 'bank');
     final cashList = [...daily, ...banks];
-
+    if (!mounted) return;
     setState(() {
       _products = prods;
       _customers = custs;
@@ -67,10 +68,6 @@ class _PosSalesScreenState extends State<PosSalesScreen> {
         final currentQty = _cart[idx]['qty'] as int;
         if (currentQty < p.stock) {
           _cart[idx]['qty'] = currentQty + 1;
-        } else {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('وصلت للحد الأقصى للكمية المتوفرة')),
-          );
         }
       } else {
         _cart.add({
@@ -78,25 +75,13 @@ class _PosSalesScreenState extends State<PosSalesScreen> {
           'productName': p.name,
           'qty': 1,
           'unitPrice': p.sellPrice,
-          'maxStock': p.stock,
         });
       }
     });
   }
 
   Future<void> _checkout() async {
-    if (_cart.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('أضف صنفاً واحداً على الأقل إلى السلة')),
-      );
-      return;
-    }
-    if (_selectedCashAccountId == null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('اختر صندوق أو بنك الاستلام')),
-      );
-      return;
-    }
+    if (_cart.isEmpty || _selectedCashAccountId == null) return;
     final rev = await DatabaseService.instance.getAccountByType('revenue');
     if (rev?.id == null) return;
 
@@ -123,7 +108,10 @@ class _PosSalesScreenState extends State<PosSalesScreen> {
       });
       await _loadData();
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('تم حفظ الفاتورة $invNum وترحيل القيود والمخزون بنجاح')),
+        SnackBar(
+          backgroundColor: AppTheme.salesEmeraldDark,
+          content: Text('تم إصدار فاتورة البيع $invNum وترحيلها بنجاح'),
+        ),
       );
     } catch (e) {
       setState(() => _saving = false);
@@ -144,43 +132,69 @@ class _PosSalesScreenState extends State<PosSalesScreen> {
         .toList();
 
     return Scaffold(
-      appBar: AppBar(title: const Text('نقطة بيع الجوالات والإكسسوارات')),
+      appBar: AppBar(
+        backgroundColor: AppTheme.salesEmeraldDark,
+        title: const Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(Icons.point_of_sale, color: Colors.white, size: 20),
+            SizedBox(width: 8),
+            Text('فاتورة مبيعات (POS)'),
+          ],
+        ),
+      ),
       body: Column(
         children: [
-          Padding(
+          Container(
+            width: double.infinity,
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+            color: AppTheme.salesEmerald.withOpacity(0.15),
+            child: const Text(
+              'قسم المبيعات • يزيد الصندوق أو رصيد العميل (مدين لك) ويخصم من المخزون',
+              textAlign: TextAlign.center,
+              style: TextStyle(color: AppTheme.salesEmerald, fontSize: 12, fontWeight: FontWeight.w600),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.all(12),
             child: TextField(
               onChanged: (v) => setState(() => _search = v),
               decoration: InputDecoration(
-                hintText: 'بحث بالاسم، كود الصنف، أو الباركود...',
-                prefixIcon: const Icon(Icons.qr_code_scanner),
+                hintText: 'بحث بالاسم، الكود، أو الباركود...',
+                prefixIcon: const Icon(Icons.search, color: AppTheme.salesEmerald),
                 filled: true,
-                border: OutlineInputBorder(borderRadius: BorderRadius.circular(16), borderSide: BorderSide.none),
+                fillColor: AppTheme.cardDark,
+                border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none),
               ),
             ),
           ),
           Expanded(
             flex: 5,
             child: filtered.isEmpty
-                ? const Center(child: Text('لا توجد أصناف في المخزون. أضف أصنافاً من شاشة المشتريات.'))
+                ? const Center(child: Text('لا توجد أصناف متوفرة في المخزون'))
                 : ListView.builder(
-                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                    padding: const EdgeInsets.symmetric(horizontal: 14),
                     itemCount: filtered.length,
                     itemBuilder: (context, i) {
                       final p = filtered[i];
                       return Card(
-                        margin: const EdgeInsets.only(bottom: 10),
+                        margin: const EdgeInsets.only(bottom: 8),
                         child: ListTile(
                           title: Text(p.name, style: const TextStyle(fontWeight: FontWeight.bold)),
-                          subtitle: Text('${p.category} • متوفر: ${p.stock}'),
+                          subtitle: Text('${p.category} • المتبقي: ${p.stock}'),
                           trailing: Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              Text('${p.sellPrice.toStringAsFixed(0)} ر.ي', style: const TextStyle(fontWeight: FontWeight.w800)),
+                              Text('${p.sellPrice.toStringAsFixed(0)} ر.ي',
+                                  style: const TextStyle(color: AppTheme.salesEmerald, fontWeight: FontWeight.w800)),
                               const SizedBox(width: 8),
-                              FilledButton.tonal(
+                              FilledButton(
+                                style: FilledButton.styleFrom(
+                                  backgroundColor: AppTheme.salesEmerald,
+                                  foregroundColor: Colors.black,
+                                ),
                                 onPressed: () => _addToCart(p),
-                                child: const Text('إضافة'),
+                                child: const Text('إضافة', style: TextStyle(fontWeight: FontWeight.bold)),
                               ),
                             ],
                           ),
@@ -191,117 +205,130 @@ class _PosSalesScreenState extends State<PosSalesScreen> {
           ),
           Expanded(
             flex: 6,
-            child: Card(
+            child: Container(
               margin: const EdgeInsets.all(12),
-              child: Padding(
-                padding: const EdgeInsets.all(14),
-                child: Column(
-                  children: [
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Text('السلة (${_cart.length} أصناف)', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-                        Text('الإجمالي: ${_total.toStringAsFixed(2)} ر.ي', style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 17)),
-                      ],
-                    ),
-                    const SizedBox(height: 8),
-                    Expanded(
-                      child: ListView.builder(
-                        itemCount: _cart.length,
-                        itemBuilder: (context, idx) {
-                          final it = _cart[idx];
-                          return ListTile(
-                            dense: true,
-                            title: Text('${it['productName']} (×${it['qty']})'),
-                            trailing: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Text('${((it['qty'] as int) * (it['unitPrice'] as double)).toStringAsFixed(0)}'),
-                                IconButton(
-                                  icon: const Icon(Icons.delete_outline, size: 20),
-                                  onPressed: () => setState(() => _cart.removeAt(idx)),
-                                ),
-                              ],
-                            ),
-                          );
-                        },
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: AppTheme.panelDark,
+                borderRadius: BorderRadius.circular(18),
+                border: Border.all(color: AppTheme.salesEmerald.withOpacity(0.5)),
+              ),
+              child: Column(
+                children: [
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Text('سلة المبيعات (${_cart.length})', style: const TextStyle(fontWeight: FontWeight.bold)),
+                      Text(
+                        'الإجمالي: ${_total.toStringAsFixed(0)} ر.ي',
+                        style: const TextStyle(color: AppTheme.salesEmerald, fontWeight: FontWeight.w900, fontSize: 17),
                       ),
-                    ),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: DropdownButtonFormField<String>(
-                            value: _paymentMode,
-                            decoration: const InputDecoration(labelText: 'طريقة الدفع', isDense: true),
-                            items: const [
-                              DropdownMenuItem(value: 'cash', child: Text('نقدي / تحويل')),
-                              DropdownMenuItem(value: 'credit', child: Text('آجل (ذمم)')),
-                              DropdownMenuItem(value: 'partial', child: Text('دفعة جزئية')),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  Expanded(
+                    child: ListView.builder(
+                      itemCount: _cart.length,
+                      itemBuilder: (context, idx) {
+                        final it = _cart[idx];
+                        return ListTile(
+                          dense: true,
+                          title: Text('${it['productName']} (×${it['qty']})'),
+                          trailing: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text('${((it['qty'] as int) * (it['unitPrice'] as double)).toStringAsFixed(0)}'),
+                              IconButton(
+                                icon: const Icon(Icons.delete_outline, size: 19, color: Colors.redAccent),
+                                onPressed: () => setState(() => _cart.removeAt(idx)),
+                              ),
                             ],
-                            onChanged: (v) => setState(() => _paymentMode = v!),
+                          ),
+                        );
+                      },
+                    ),
+                  ),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: DropdownButtonFormField<String>(
+                          value: _paymentMode,
+                          decoration: const InputDecoration(labelText: 'الدفع', isDense: true),
+                          items: const [
+                            DropdownMenuItem(value: 'cash', child: Text('نقدي / تحويل')),
+                            DropdownMenuItem(value: 'credit', child: Text('آجل على العميل')),
+                            DropdownMenuItem(value: 'partial', child: Text('دفعة جزئية')),
+                          ],
+                          onChanged: (v) => setState(() => _paymentMode = v!),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: DropdownButtonFormField<int?>(
+                          value: _selectedCustomerId,
+                          decoration: const InputDecoration(labelText: 'العميل', isDense: true),
+                          items: [
+                            const DropdownMenuItem<int?>(value: null, child: Text('عميل نقدي عام')),
+                            ..._customers.map((c) => DropdownMenuItem<int?>(value: c.id, child: Text(c.name))),
+                          ],
+                          onChanged: (v) => setState(() => _selectedCustomerId = v),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      if (_paymentMode != 'credit')
+                        Expanded(
+                          child: DropdownButtonFormField<int>(
+                            value: _selectedCashAccountId,
+                            decoration: const InputDecoration(labelText: 'حساب الاستلام', isDense: true),
+                            items: _cashAccounts
+                                .map((a) => DropdownMenuItem<int>(value: a.id!, child: Text(a.name)))
+                                .toList(),
+                            onChanged: (v) => setState(() => _selectedCashAccountId = v),
                           ),
                         ),
-                        const SizedBox(width: 8),
+                      if (_paymentMode != 'credit') const SizedBox(width: 8),
+                      if (_paymentMode == 'partial')
                         Expanded(
-                          child: DropdownButtonFormField<int?>(
-                            value: _selectedCustomerId,
-                            decoration: const InputDecoration(labelText: 'العميل', isDense: true),
-                            items: [
-                              const DropdownMenuItem<int?>(value: null, child: Text('عميل نقدي عام')),
-                              ..._customers.map((c) => DropdownMenuItem<int?>(value: c.id, child: Text(c.name))),
-                            ],
-                            onChanged: (v) => setState(() => _selectedCustomerId = v),
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 8),
-                    Row(
-                      children: [
-                        if (_paymentMode != 'credit')
-                          Expanded(
-                            child: DropdownButtonFormField<int>(
-                              value: _selectedCashAccountId,
-                              decoration: const InputDecoration(labelText: 'حساب الاستلام', isDense: true),
-                              items: _cashAccounts
-                                  .map((a) => DropdownMenuItem<int>(value: a.id!, child: Text(a.name)))
-                                  .toList(),
-                              onChanged: (v) => setState(() => _selectedCashAccountId = v),
-                            ),
-                          ),
-                        if (_paymentMode != 'credit') const SizedBox(width: 8),
-                        if (_paymentMode == 'partial')
-                          Expanded(
-                            child: TextField(
-                              controller: _paidCtrl,
-                              keyboardType: TextInputType.number,
-                              decoration: const InputDecoration(labelText: 'المدفوع الآن', isDense: true),
-                            ),
-                          ),
-                        if (_paymentMode == 'partial') const SizedBox(width: 8),
-                        SizedBox(
-                          width: 95,
                           child: TextField(
-                            controller: _discountCtrl,
+                            controller: _paidCtrl,
                             keyboardType: TextInputType.number,
-                            onChanged: (_) => setState(() {}),
-                            decoration: const InputDecoration(labelText: 'خصم', isDense: true),
+                            decoration: const InputDecoration(labelText: 'المدفوع', isDense: true),
                           ),
                         ),
-                      ],
-                    ),
-                    const SizedBox(height: 10),
-                    SizedBox(
-                      width: double.infinity,
-                      height: 46,
-                      child: FilledButton.icon(
-                        onPressed: _saving ? null : _checkout,
-                        icon: const Icon(Icons.check_circle),
-                        label: Text(_saving ? 'جاري الترحيل...' : 'إصدار الفاتورة وترحيل القيد'),
+                      if (_paymentMode == 'partial') const SizedBox(width: 8),
+                      SizedBox(
+                        width: 85,
+                        child: TextField(
+                          controller: _discountCtrl,
+                          keyboardType: TextInputType.number,
+                          onChanged: (_) => setState(() {}),
+                          decoration: const InputDecoration(labelText: 'خصم', isDense: true),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  SizedBox(
+                    width: double.infinity,
+                    height: 46,
+                    child: FilledButton.icon(
+                      style: FilledButton.styleFrom(
+                        backgroundColor: AppTheme.salesEmerald,
+                        foregroundColor: Colors.black,
+                      ),
+                      onPressed: _saving ? null : _checkout,
+                      icon: const Icon(Icons.check_circle),
+                      label: Text(
+                        _saving ? 'جاري الترحيل...' : 'حفظ فاتورة البيع',
+                        style: const TextStyle(fontWeight: FontWeight.bold),
                       ),
                     ),
-                  ],
-                ),
+                  ),
+                ],
               ),
             ),
           ),
