@@ -86,4 +86,3 @@ jobs:
           name: mahsabi-pro-release-apk
           path: ${{ steps.locate.outputs.project_dir }}/build/app/outputs/flutter-apk/app-release.apk
           retention-days: 14
-          
