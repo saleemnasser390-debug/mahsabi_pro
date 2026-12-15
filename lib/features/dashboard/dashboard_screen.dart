@@ -7,6 +7,8 @@ import '../pos_sales/pos_sales_screen.dart';
 import '../purchases/purchases_screen.dart';
 import '../accounts/accounts_screen.dart';
 import '../maintenance/maintenance_screen.dart';
+import '../inventory/inventory_screen.dart';
+import '../settings/settings_screen.dart';
 
 class DashboardScreen extends StatefulWidget {
   const DashboardScreen({super.key});
@@ -18,6 +20,7 @@ class DashboardScreen extends StatefulWidget {
 class _DashboardScreenState extends State<DashboardScreen> {
   List<AccountModel> _accounts = [];
   List<ProductModel> _products = [];
+  StoreSettingsModel? _settings;
   int _openTickets = 0;
   bool _loading = true;
 
@@ -32,10 +35,12 @@ class _DashboardScreenState extends State<DashboardScreen> {
     final accs = await DatabaseService.instance.getAccounts();
     final prods = await DatabaseService.instance.getProducts();
     final reps = await DatabaseService.instance.getRepairs();
+    final st = await DatabaseService.instance.getStoreSettings();
     if (!mounted) return;
     setState(() {
       _accounts = accs;
       _products = prods;
+      _settings = st;
       _openTickets = reps.where((r) => r['status'] != 'delivered').length;
       _loading = false;
     });
@@ -57,14 +62,18 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final titleText = (_settings?.shopName.isNotEmpty ?? false)
+        ? _settings!.shopName
+        : 'محاسبي برو • الجوالات والصيانة';
+
     return Scaffold(
       appBar: AppBar(
-        title: const Text('محاسبي برو • الجوالات والصيانة'),
+        title: Text(titleText),
         actions: [
           IconButton(
-            icon: const Icon(Icons.backup, color: AppTheme.goldPrimary),
-            tooltip: 'نسخة احتياطية JSON',
-            onPressed: () => ExportService.exportFullJsonBackup(),
+            icon: const Icon(Icons.settings, color: AppTheme.goldPrimary),
+            tooltip: 'الإعدادات والمستخدمون',
+            onPressed: () => _open(const SettingsScreen()),
           ),
         ],
       ),
@@ -144,14 +153,21 @@ class _DashboardScreenState extends State<DashboardScreen> {
                       ),
                       _SectionCard(
                         title: 'المشتريات',
-                        subtitle: 'توريد المخزون (${_products.length} صنف)',
+                        subtitle: 'فواتير شراء ومرتجعات',
                         icon: Icons.shopping_bag,
                         accent: AppTheme.purchasesBlue,
                         onTap: () => _open(const PurchasesScreen()),
                       ),
                       _SectionCard(
-                        title: 'الصيانة',
-                        subtitle: 'استلام وتسليم الأجهزة',
+                        title: 'المخزون والجرد',
+                        subtitle: 'أصناف وتسوية (${_products.length})',
+                        icon: Icons.inventory_2,
+                        accent: AppTheme.inventoryViolet,
+                        onTap: () => _open(const InventoryScreen()),
+                      ),
+                      _SectionCard(
+                        title: 'الصيانة والبرمجة',
+                        subtitle: 'تذاكر الزبائن والتسليم',
                         icon: Icons.build_circle,
                         accent: AppTheme.maintenanceAmber,
                         onTap: () => _open(const MaintenanceScreen()),
@@ -160,8 +176,15 @@ class _DashboardScreenState extends State<DashboardScreen> {
                         title: 'الحسابات والذمم',
                         subtitle: 'صناديق • سندات • ترحيل',
                         icon: Icons.account_balance,
-                        accent: AppTheme.accountsGold,
+                        accent: AppTheme.goldPrimary,
                         onTap: () => _open(const AccountsScreen()),
+                      ),
+                      _SectionCard(
+                        title: 'الإعدادات والمستخدمون',
+                        subtitle: 'بيانات المحل وكلمات المرور',
+                        icon: Icons.settings,
+                        accent: const Color(0xFF38BDF8),
+                        onTap: () => _open(const SettingsScreen()),
                       ),
                     ],
                   ),
@@ -275,7 +298,7 @@ class _SectionCard extends StatelessWidget {
             Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(title, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16, color: Colors.white)),
+                Text(title, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15.5, color: Colors.white)),
                 const SizedBox(height: 3),
                 Text(subtitle, style: TextStyle(fontSize: 11.5, color: accent.withOpacity(0.95))),
               ],
