@@ -26,6 +26,14 @@ class ExportService {
     await Share.shareXFiles([XFile(file.path)], text: 'نسخة احتياطية كاملة لنظام محاسبي برو');
   }
 
+  static Future<void> restoreJsonBackupString(String jsonContent) async {
+    final decoded = jsonDecode(jsonContent);
+    if (decoded is! Map) {
+      throw Exception('تنسيق ملف النسخة الاحتياطية غير صالح');
+    }
+    await DatabaseService.instance.restoreFromBackupMap(Map<String, dynamic>.from(decoded));
+  }
+
   static Future<void> exportAccountsCsv() async {
     final settings = await DatabaseService.instance.getStoreSettings();
     final accounts = await DatabaseService.instance.getAccounts();
