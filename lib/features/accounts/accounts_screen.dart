@@ -134,7 +134,7 @@ class _AccountsScreenState extends State<AccountsScreen> {
                   openingBalance: openVal,
                   openingIsDebit: isDebit,
                 );
-                if (!context.mounted) return;
+                if (!mounted) return;
                 Navigator.pop(context);
                 await _loadAccounts();
               },
@@ -345,7 +345,7 @@ class _AccountsScreenState extends State<AccountsScreen> {
                         );
                       }
 
-                      if (!context.mounted) return;
+                      if (!mounted) return;
                       Navigator.pop(context);
                       await _loadAccounts();
                     },
@@ -570,7 +570,7 @@ class _AccountsScreenState extends State<AccountsScreen> {
                         );
                       }
 
-                      if (!context.mounted) return;
+                      if (!mounted) return;
                       Navigator.pop(context);
                       await _loadAccounts();
                     },
@@ -592,7 +592,7 @@ class _AccountsScreenState extends State<AccountsScreen> {
         dailyAcc?.id != null ? await DatabaseService.instance.getAccountLedger(dailyAcc!.id!) : [];
     DateTime selectedDate = DateTime.now();
 
-    if (!context.mounted) return;
+    if (!mounted) return;
     await showModalBottomSheet(
       context: context,
       isScrollControlled: true,
@@ -714,7 +714,7 @@ class _AccountsScreenState extends State<AccountsScreen> {
                         entries = await DatabaseService.instance.getAccountLedger(dailyAcc!.id!);
                       }
                       setD(() {});
-                      if (!context.mounted) return;
+                      if (!mounted) return;
                       ScaffoldMessenger.of(context).showSnackBar(
                         SnackBar(
                           content: Text(
@@ -852,7 +852,7 @@ class _AccountsScreenState extends State<AccountsScreen> {
                         onPressed: () async {
                           await _showAddPartyDialog(defaultType: filterType, title: addTitle);
                           await _loadAccounts();
-                          if (!context.mounted) return;
+                          if (!mounted) return;
                           setS(() {});
                         },
                         icon: const Icon(Icons.add, color: AppTheme.goldPrimary),
@@ -1046,7 +1046,7 @@ class _AccountsScreenState extends State<AccountsScreen> {
     final parties = _accounts.where((a) => a.type == 'customer' || a.type == 'supplier').toList();
     final cashAccs = _accounts.where((a) => a.type == 'daily_cash' || a.type == 'main_cash' || a.type == 'bank').toList();
     if (parties.isEmpty || cashAccs.isEmpty) {
-      if (!context.mounted) return;
+      if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('تأكد من وجود حساب عميل/مورد وحساب صندوق أولاً')),
       );
@@ -1122,15 +1122,15 @@ class _AccountsScreenState extends State<AccountsScreen> {
                     amount: amt,
                     note: noteCtrl.text,
                   );
-                  if (!context.mounted) return;
+                  if (!mounted) return;
                   Navigator.pop(context);
                   await _loadAccounts();
-                  if (!context.mounted) return;
+                  if (!mounted) return;
                   ScaffoldMessenger.of(context).showSnackBar(
                     const SnackBar(content: Text('تم ترحيل السند إلى دفتر اليومية بنجاح')),
                   );
                 } catch (e) {
-                  if (!context.mounted) return;
+                  if (!mounted) return;
                   ScaffoldMessenger.of(context).showSnackBar(
                     SnackBar(content: Text(e.toString().replaceFirst('Exception: ', ''))),
                   );
