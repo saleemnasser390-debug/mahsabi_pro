@@ -527,9 +527,8 @@ class _MaintenanceScreenState extends State<MaintenanceScreen> {
                             style: const TextStyle(fontWeight: FontWeight.bold),
                           ),
                           subtitle: Text(
-                            '${t['customerName']} — ${t['issue']}
-تقديري: ${totalEst.toStringAsFixed(0)} | عربون: ${deposit.toStringAsFixed(0)}',
-                          ),
+  "${t['customerName']} - ${t['issue']}\nتقديري: ${totalEst.toStringAsFixed(0)} | عربون: ${deposit.toStringAsFixed(0)}",
+),
                           isThreeLine: true,
                           trailing: Row(
                             mainAxisSize: MainAxisSize.min,
