@@ -1,5 +1,4 @@
 import 'dart:convert';
-import 'dart:crypto';
 import 'package:path/path.dart';
 import 'package:sqflite/sqflite.dart';
 import '../models/accounting_models.dart';
@@ -17,8 +16,17 @@ class DatabaseService {
     return _db!;
   }
 
-  static String hashPassword(String plain) =>
-      sha256.convert(utf8.encode(plain.trim())).toString();
+  static String hashPassword(String plain) {
+    final bytes = utf8.encode(plain.trim());
+    int h1 = 0x811c9dc5;
+    int h2 = 0x01000193;
+    for (final b in bytes) {
+      h1 ^= b;
+      h1 = (h1 * 0x01000193) & 0xffffffff;
+      h2 = ((h2 << 5) + h2 + b) & 0xffffffff;
+    }
+    return '${h1.toRadixString(16).padLeft(8, '0')}${h2.toRadixString(16).padLeft(8, '0')}';
+  }
 
   Future<Database> _initDb() async {
     final dbPath = await getDatabasesPath();
@@ -257,7 +265,6 @@ class DatabaseService {
     });
   }
 
-  // --- إعدادات المتجر والمستخدمين ---
   Future<StoreSettingsModel> getStoreSettings() async {
     final db = await database;
     await _ensureV3Tables(db);
@@ -350,7 +357,6 @@ class DatabaseService {
     return user;
   }
 
-  // --- الحسابات والقيود المزدوجة ---
   Future<List<AccountModel>> getAccounts({String? type}) async {
     final db = await database;
     final rows = type == null
@@ -474,7 +480,6 @@ class DatabaseService {
     return amount;
   }
 
-  // --- المخزون والجرد والتسوية ---
   Future<List<ProductModel>> getProducts() async {
     final db = await database;
     final rows = await db.query('products', orderBy: 'id DESC');
@@ -568,7 +573,6 @@ class DatabaseService {
     }
   }
 
-  // --- المبيعات والمشتريات ---
   Future<void> recordSaleInvoice({
     required String invoiceNumber,
     int? customerAccountId,
@@ -762,7 +766,6 @@ class DatabaseService {
     return db.query('invoices', where: 'invoiceType = ?', whereArgs: [type], orderBy: 'id DESC');
   }
 
-  // --- الصيانة والبرمجة ---
   Future<List<Map<String, dynamic>>> getRepairs() async {
     final db = await database;
     return db.query('repairs', orderBy: 'id DESC');
