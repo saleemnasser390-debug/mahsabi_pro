@@ -107,7 +107,7 @@ class _PosSalesScreenState extends State<PosSalesScreen> {
         _saving = false;
       });
       await _loadData();
-      if (!context.mounted) return;
+      if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           backgroundColor: AppTheme.salesEmeraldDark,
