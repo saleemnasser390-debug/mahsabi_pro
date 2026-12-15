@@ -2,15 +2,14 @@ import 'package:flutter/material.dart';
 import '../../core/database/database_service.dart';
 import '../../core/models/accounting_models.dart';
 import '../../core/services/export_service.dart';
+import '../../core/theme/app_theme.dart';
 import '../pos_sales/pos_sales_screen.dart';
 import '../purchases/purchases_screen.dart';
 import '../accounts/accounts_screen.dart';
 import '../maintenance/maintenance_screen.dart';
 
 class DashboardScreen extends StatefulWidget {
-  final VoidCallback onToggleTheme;
-  final bool isDark;
-  const DashboardScreen({super.key, required this.onToggleTheme, required this.isDark});
+  const DashboardScreen({super.key});
 
   @override
   State<DashboardScreen> createState() => _DashboardScreenState();
@@ -33,6 +32,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
     final accs = await DatabaseService.instance.getAccounts();
     final prods = await DatabaseService.instance.getProducts();
     final reps = await DatabaseService.instance.getRepairs();
+    if (!mounted) return;
     setState(() {
       _accounts = accs;
       _products = prods;
@@ -62,50 +62,65 @@ class _DashboardScreenState extends State<DashboardScreen> {
         title: const Text('محاسبي برو • الجوالات والصيانة'),
         actions: [
           IconButton(
-            icon: Icon(widget.isDark ? Icons.light_mode : Icons.dark_mode),
-            onPressed: widget.onToggleTheme,
-          ),
-          IconButton(
-            icon: const Icon(Icons.backup),
+            icon: const Icon(Icons.backup, color: AppTheme.goldPrimary),
             tooltip: 'نسخة احتياطية JSON',
             onPressed: () => ExportService.exportFullJsonBackup(),
           ),
         ],
       ),
       body: _loading
-          ? const Center(child: CircularProgressIndicator())
+          ? const Center(child: CircularProgressIndicator(color: AppTheme.goldPrimary))
           : RefreshIndicator(
               onRefresh: _refresh,
               child: ListView(
                 padding: const EdgeInsets.all(16),
                 children: [
                   Container(
-                    padding: const EdgeInsets.all(22),
+                    padding: const EdgeInsets.all(20),
                     decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(24),
+                      borderRadius: BorderRadius.circular(22),
                       gradient: const LinearGradient(
-                        colors: [Color(0xFF0F766E), Color(0xFF115E59), Color(0xFF0D1B2A)],
+                        colors: [Color(0xFF1F1C14), Color(0xFF141417)],
                         begin: Alignment.topRight,
                         end: Alignment.bottomLeft,
                       ),
+                      border: Border.all(color: AppTheme.goldPrimary.withOpacity(0.35)),
                     ),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const Text('رصيد صندوق اليومية الفعلي', style: TextStyle(color: Colors.white70, fontSize: 14)),
+                        const Text('رصيد صندوق اليومية الفعلي', style: TextStyle(color: Colors.white70, fontSize: 13)),
                         const SizedBox(height: 6),
                         Text(
-                          '${_dailyCash.toStringAsFixed(2)} ر.ي',
-                          style: const TextStyle(color: Colors.white, fontSize: 30, fontWeight: FontWeight.w900),
+                          '${_dailyCash.toStringAsFixed(0)} ر.ي',
+                          style: const TextStyle(color: AppTheme.goldPrimary, fontSize: 30, fontWeight: FontWeight.w900),
                         ),
                         const SizedBox(height: 16),
                         Row(
                           children: [
-                            Expanded(child: _KpiTile(label: 'ذمم للعملاء', value: _receivables.toStringAsFixed(0), color: const Color(0xFF5EEAD4))),
-                            const SizedBox(width: 10),
-                            Expanded(child: _KpiTile(label: 'مستحقات للموردين', value: _payables.toStringAsFixed(0), color: const Color(0xFFFCA5A5))),
-                            const SizedBox(width: 10),
-                            Expanded(child: _KpiTile(label: 'أجهزة قيد الصيانة', value: '$_openTickets', color: const Color(0xFFFCD34D))),
+                            Expanded(
+                              child: _KpiTile(
+                                label: 'مدين (لك عند العملاء)',
+                                value: _receivables.toStringAsFixed(0),
+                                color: AppTheme.salesEmerald,
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: _KpiTile(
+                                label: 'دائن (عليك للموردين)',
+                                value: _payables.toStringAsFixed(0),
+                                color: AppTheme.paymentCrimson,
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: _KpiTile(
+                                label: 'أجهزة الصيانة',
+                                value: '$_openTickets',
+                                color: AppTheme.maintenanceAmber,
+                              ),
+                            ),
                           ],
                         ),
                       ],
@@ -118,48 +133,65 @@ class _DashboardScreenState extends State<DashboardScreen> {
                     physics: const NeverScrollableScrollPhysics(),
                     crossAxisSpacing: 12,
                     mainAxisSpacing: 12,
-                    childAspectRatio: 1.25,
+                    childAspectRatio: 1.22,
                     children: [
-                      _NavCard(
+                      _SectionCard(
                         title: 'نقطة البيع',
-                        subtitle: 'جوالات وإكسسوارات',
+                        subtitle: 'فواتير بيع • دخل للمحل',
                         icon: Icons.point_of_sale,
+                        accent: AppTheme.salesEmerald,
                         onTap: () => _open(const PosSalesScreen()),
                       ),
-                      _NavCard(
+                      _SectionCard(
                         title: 'المشتريات',
                         subtitle: 'توريد المخزون (${_products.length} صنف)',
-                        icon: Icons.inventory_2,
+                        icon: Icons.shopping_bag,
+                        accent: AppTheme.purchasesBlue,
                         onTap: () => _open(const PurchasesScreen()),
                       ),
-                      _NavCard(
+                      _SectionCard(
                         title: 'الصيانة',
-                        subtitle: 'تذاكر وعرابين الأجهزة',
+                        subtitle: 'استلام وتسليم الأجهزة',
                         icon: Icons.build_circle,
+                        accent: AppTheme.maintenanceAmber,
                         onTap: () => _open(const MaintenanceScreen()),
                       ),
-                      _NavCard(
+                      _SectionCard(
                         title: 'الحسابات والذمم',
-                        subtitle: 'كشوفات وسندات وترحيل',
-                        icon: Icons.account_balance_wallet,
+                        subtitle: 'صناديق • سندات • ترحيل',
+                        icon: Icons.account_balance,
+                        accent: AppTheme.accountsGold,
                         onTap: () => _open(const AccountsScreen()),
                       ),
                     ],
                   ),
-                  const SizedBox(height: 14),
-                  Wrap(
-                    spacing: 10,
-                    runSpacing: 10,
+                  const SizedBox(height: 16),
+                  Row(
                     children: [
-                      ActionChip(
-                        avatar: const Icon(Icons.table_chart, size: 18),
-                        label: const Text('تصدير الحسابات CSV'),
-                        onPressed: () => ExportService.exportAccountsCsv(),
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: Colors.white,
+                            side: const BorderSide(color: Colors.white24),
+                            padding: const EdgeInsets.symmetric(vertical: 12),
+                          ),
+                          onPressed: () => ExportService.exportAccountsCsv(),
+                          icon: const Icon(Icons.table_chart, size: 18),
+                          label: const Text('تصدير CSV'),
+                        ),
                       ),
-                      ActionChip(
-                        avatar: const Icon(Icons.backup, size: 18),
-                        label: const Text('نسخة احتياطية كاملة JSON'),
-                        onPressed: () => ExportService.exportFullJsonBackup(),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: AppTheme.goldPrimary,
+                            side: BorderSide(color: AppTheme.goldPrimary.withOpacity(0.5)),
+                            padding: const EdgeInsets.symmetric(vertical: 12),
+                          ),
+                          onPressed: () => ExportService.exportFullJsonBackup(),
+                          icon: const Icon(Icons.backup, size: 18),
+                          label: const Text('نسخة احتياطية JSON'),
+                        ),
                       ),
                     ],
                   ),
@@ -179,53 +211,76 @@ class _KpiTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.all(12),
+      padding: const EdgeInsets.all(10),
       decoration: BoxDecoration(
-        color: Colors.white.withOpacity(0.12),
-        borderRadius: BorderRadius.circular(16),
+        color: Colors.white.withOpacity(0.05),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: color.withOpacity(0.25)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(value, style: TextStyle(color: color, fontWeight: FontWeight.w800, fontSize: 16)),
-          const SizedBox(height: 2),
-          Text(label, style: const TextStyle(color: Colors.white70, fontSize: 11)),
+          Text(value, style: TextStyle(color: color, fontWeight: FontWeight.w900, fontSize: 16)),
+          const SizedBox(height: 3),
+          Text(label, style: const TextStyle(color: Colors.white70, fontSize: 10.5)),
         ],
       ),
     );
   }
 }
 
-class _NavCard extends StatelessWidget {
+class _SectionCard extends StatelessWidget {
   final String title;
   final String subtitle;
   final IconData icon;
+  final Color accent;
   final VoidCallback onTap;
-  const _NavCard({required this.title, required this.subtitle, required this.icon, required this.onTap});
+  const _SectionCard({
+    required this.title,
+    required this.subtitle,
+    required this.icon,
+    required this.accent,
+    required this.onTap,
+  });
 
   @override
   Widget build(BuildContext context) {
-    return Card(
-      child: InkWell(
-        borderRadius: BorderRadius.circular(20),
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Icon(icon, size: 28, color: Theme.of(context).colorScheme.primary),
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(title, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
-                  const SizedBox(height: 2),
-                  Text(subtitle, style: const TextStyle(fontSize: 12, color: Colors.grey)),
-                ],
-              ),
-            ],
+    return InkWell(
+      borderRadius: BorderRadius.circular(18),
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.all(15),
+        decoration: BoxDecoration(
+          color: AppTheme.cardDark,
+          borderRadius: BorderRadius.circular(18),
+          border: Border.all(color: accent.withOpacity(0.45), width: 1.2),
+          gradient: LinearGradient(
+            colors: [accent.withOpacity(0.16), AppTheme.cardDark],
+            begin: Alignment.topRight,
+            end: Alignment.bottomLeft,
           ),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Container(
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: accent.withOpacity(0.2),
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Icon(icon, size: 26, color: accent),
+            ),
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(title, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16, color: Colors.white)),
+                const SizedBox(height: 3),
+                Text(subtitle, style: TextStyle(fontSize: 11.5, color: accent.withOpacity(0.95))),
+              ],
+            ),
+          ],
         ),
       ),
     );
