@@ -76,7 +76,13 @@ class _PurchasesScreenState extends State<PurchasesScreen> {
       );
 
   Future<void> _saveInvoice() async {
-    if (_lines.isEmpty || _selectedCashAccountId == null) return;
+    if (_lines.isEmpty) return;
+    if (_selectedCashAccountId == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('تعذر الحفظ: يرجى إضافة أو اختيار حساب صندوق أولاً')),
+      );
+      return;
+    }
     final exp = await DatabaseService.instance.getAccountByType('expense');
     if (exp?.id == null) return;
 
