@@ -1,146 +1,406 @@
-import 'package:sqflite/sqflite.dart';
+import 'dart:convert';
+import 'dart:crypto';
 import 'package:path/path.dart';
+import 'package:sqflite/sqflite.dart';
 import '../models/accounting_models.dart';
 
 class DatabaseService {
   DatabaseService._();
   static final DatabaseService instance = DatabaseService._();
+
   static Database? _db;
+  static AppUserModel? currentUser;
 
   Future<Database> get database async {
     if (_db != null) return _db!;
-    _db = await _init();
+    _db = await _initDb();
     return _db!;
   }
 
-  Future<Database> _init() async {
-    final path = join(await getDatabasesPath(), 'mahsabi_pro_v2.db');
+  static String hashPassword(String plain) =>
+      sha256.convert(utf8.encode(plain.trim())).toString();
+
+  Future<Database> _initDb() async {
+    final dbPath = await getDatabasesPath();
+    final fullPath = join(dbPath, 'mahsabi_pro_v2.db');
     return openDatabase(
-      path,
-      version: 1,
+      fullPath,
+      version: 3,
       onCreate: (db, version) async {
-        await db.execute('''
-          CREATE TABLE accounts(
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            name TEXT NOT NULL,
-            code TEXT,
-            type TEXT NOT NULL,
-            openingBalance REAL NOT NULL DEFAULT 0,
-            openingIsDebit INTEGER NOT NULL DEFAULT 1,
-            currentBalance REAL NOT NULL DEFAULT 0
-          )
-        ''');
-
-        await db.execute('''
-          CREATE TABLE ledger_entries(
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            accountId INTEGER NOT NULL,
-            referenceType TEXT NOT NULL,
-            referenceId TEXT NOT NULL,
-            description TEXT NOT NULL,
-            debit REAL NOT NULL DEFAULT 0,
-            credit REAL NOT NULL DEFAULT 0,
-            createdAt TEXT NOT NULL,
-            FOREIGN KEY (accountId) REFERENCES accounts(id)
-          )
-        ''');
-
-        await db.execute('''
-          CREATE TABLE products(
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            sku TEXT,
-            name TEXT NOT NULL,
-            category TEXT,
-            barcode TEXT,
-            buyPrice REAL NOT NULL DEFAULT 0,
-            sellPrice REAL NOT NULL DEFAULT 0,
-            stock INTEGER NOT NULL DEFAULT 0,
-            minStock INTEGER NOT NULL DEFAULT 3
-          )
-        ''');
-
-        await db.execute('''
-          CREATE TABLE invoices(
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            invoiceNumber TEXT NOT NULL,
-            kind TEXT NOT NULL, -- sale, purchase
-            partyAccountId INTEGER,
-            cashAccountId INTEGER,
-            paymentMode TEXT NOT NULL, -- cash, credit, partial
-            subtotal REAL NOT NULL DEFAULT 0,
-            discount REAL NOT NULL DEFAULT 0,
-            paidAmount REAL NOT NULL DEFAULT 0,
-            total REAL NOT NULL DEFAULT 0,
-            createdAt TEXT NOT NULL
-          )
-        ''');
-
-        await db.execute('''
-          CREATE TABLE invoice_items(
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            invoiceId INTEGER NOT NULL,
-            productId INTEGER,
-            productName TEXT NOT NULL,
-            qty INTEGER NOT NULL,
-            unitPrice REAL NOT NULL,
-            lineTotal REAL NOT NULL,
-            FOREIGN KEY (invoiceId) REFERENCES invoices(id)
-          )
-        ''');
-
-        await db.execute('''
-          CREATE TABLE repairs(
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            ticketCode TEXT NOT NULL,
-            customerName TEXT NOT NULL,
-            customerPhone TEXT,
-            deviceInfo TEXT NOT NULL,
-            issue TEXT NOT NULL,
-            status TEXT NOT NULL,
-            partsCost REAL NOT NULL DEFAULT 0,
-            laborCost REAL NOT NULL DEFAULT 0,
-            paidDeposit REAL NOT NULL DEFAULT 0,
-            createdAt TEXT NOT NULL
-          )
-        ''');
-
-        await db.insert('accounts', {
-          'name': 'صندوق اليومية',
-          'code': '101',
-          'type': 'daily_cash',
-          'openingBalance': 0,
-          'openingIsDebit': 1,
-          'currentBalance': 0,
-        });
-        await db.insert('accounts', {
-          'name': 'الصندوق الرئيسي',
-          'code': '102',
-          'type': 'main_cash',
-          'openingBalance': 0,
-          'openingIsDebit': 1,
-          'currentBalance': 0,
-        });
-        await db.insert('accounts', {
-          'name': 'إيرادات المبيعات والصيانة',
-          'code': '401',
-          'type': 'revenue',
-          'openingBalance': 0,
-          'openingIsDebit': 0,
-          'currentBalance': 0,
-        });
-        await db.insert('accounts', {
-          'name': 'المشتريات والمصروفات',
-          'code': '501',
-          'type': 'expense',
-          'openingBalance': 0,
-          'openingIsDebit': 1,
-          'currentBalance': 0,
-        });
+        await _createTables(db);
+        await _seedInitialData(db);
+      },
+      onUpgrade: (db, oldVersion, newVersion) async {
+        if (oldVersion < 2) {
+          await _ensureV2Tables(db);
+        }
+        if (oldVersion < 3) {
+          await _ensureV3Tables(db);
+        }
       },
     );
   }
 
-  /// تسجيل قيد مزدوج داخل معاملة واحدة (Transaction) لضمان توازن الأرصدة
+  Future<void> _createTables(Database db) async {
+    await db.execute('''
+      CREATE TABLE accounts (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        name TEXT NOT NULL,
+        code TEXT DEFAULT '',
+        type TEXT NOT NULL,
+        openingBalance REAL NOT NULL DEFAULT 0,
+        openingIsDebit INTEGER NOT NULL DEFAULT 1,
+        currentBalance REAL NOT NULL DEFAULT 0
+      )
+    ''');
+
+    await db.execute('''
+      CREATE TABLE ledger_entries (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        accountId INTEGER NOT NULL,
+        referenceType TEXT NOT NULL,
+        referenceId TEXT NOT NULL,
+        description TEXT NOT NULL,
+        debit REAL NOT NULL DEFAULT 0,
+        credit REAL NOT NULL DEFAULT 0,
+        createdAt TEXT NOT NULL,
+        FOREIGN KEY (accountId) REFERENCES accounts(id)
+      )
+    ''');
+
+    await db.execute('''
+      CREATE TABLE products (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        sku TEXT DEFAULT '',
+        name TEXT NOT NULL,
+        category TEXT NOT NULL DEFAULT 'عام',
+        barcode TEXT DEFAULT '',
+        buyPrice REAL NOT NULL DEFAULT 0,
+        wholesalePrice REAL NOT NULL DEFAULT 0,
+        sellPrice REAL NOT NULL DEFAULT 0,
+        stock INTEGER NOT NULL DEFAULT 0,
+        minStock INTEGER NOT NULL DEFAULT 3
+      )
+    ''');
+
+    await db.execute('''
+      CREATE TABLE invoices (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        invoiceNumber TEXT NOT NULL,
+        invoiceType TEXT NOT NULL,
+        partyAccountId INTEGER,
+        paymentMode TEXT NOT NULL,
+        subtotal REAL NOT NULL DEFAULT 0,
+        discount REAL NOT NULL DEFAULT 0,
+        total REAL NOT NULL DEFAULT 0,
+        paidAmount REAL NOT NULL DEFAULT 0,
+        createdAt TEXT NOT NULL
+      )
+    ''');
+
+    await db.execute('''
+      CREATE TABLE invoice_items (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        invoiceId INTEGER NOT NULL,
+        productId INTEGER,
+        productName TEXT NOT NULL,
+        qty INTEGER NOT NULL,
+        unitPrice REAL NOT NULL,
+        lineTotal REAL NOT NULL
+      )
+    ''');
+
+    await db.execute('''
+      CREATE TABLE repairs (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        ticketCode TEXT NOT NULL,
+        serviceKind TEXT NOT NULL DEFAULT 'hardware',
+        customerName TEXT NOT NULL,
+        customerPhone TEXT DEFAULT '',
+        deviceInfo TEXT NOT NULL,
+        passcode TEXT DEFAULT '',
+        issue TEXT NOT NULL,
+        diagnosis TEXT DEFAULT '',
+        technicianName TEXT DEFAULT '',
+        partsCost REAL NOT NULL DEFAULT 0,
+        laborCost REAL NOT NULL DEFAULT 0,
+        discount REAL NOT NULL DEFAULT 0,
+        paidDeposit REAL NOT NULL DEFAULT 0,
+        status TEXT NOT NULL DEFAULT 'checking',
+        createdAt TEXT NOT NULL
+      )
+    ''');
+
+    await _ensureV3Tables(db);
+  }
+
+  Future<void> _ensureV2Tables(Database db) async {
+    await _ensureV3Tables(db);
+  }
+
+  Future<void> _ensureV3Tables(Database db) async {
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS store_settings (
+        id INTEGER PRIMARY KEY CHECK (id = 1),
+        shopName TEXT NOT NULL,
+        phone TEXT NOT NULL,
+        phone2 TEXT NOT NULL DEFAULT '',
+        address TEXT NOT NULL,
+        receiptFooter TEXT NOT NULL DEFAULT '',
+        sarRate REAL NOT NULL DEFAULT 1.0,
+        usdRate REAL NOT NULL DEFAULT 1.0,
+        requireLogin INTEGER NOT NULL DEFAULT 0
+      )
+    ''');
+
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS app_users (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        username TEXT NOT NULL UNIQUE,
+        fullName TEXT NOT NULL,
+        role TEXT NOT NULL DEFAULT 'cashier',
+        passwordHash TEXT NOT NULL,
+        isActive INTEGER NOT NULL DEFAULT 1
+      )
+    ''');
+
+    final settingsRows = await db.query('store_settings', where: 'id = 1');
+    if (settingsRows.isEmpty) {
+      await db.insert('store_settings', {
+        'id': 1,
+        'shopName': 'محاسبي برو للجوالات والصيانة',
+        'phone': '770000000',
+        'phone2': '',
+        'address': 'المركز التجاري - الشارع الرئيسي',
+        'receiptFooter': 'شكراً لتعاملكم معنا • يرجى الاحتفاظ بالسند للمراجعة',
+        'sarRate': 1.0,
+        'usdRate': 1.0,
+        'requireLogin': 0,
+      });
+    }
+
+    final usersRows = await db.query('app_users');
+    if (usersRows.isEmpty) {
+      await db.insert('app_users', {
+        'username': 'admin',
+        'fullName': 'مدير النظام',
+        'role': 'admin',
+        'passwordHash': hashPassword('1234'),
+        'isActive': 1,
+      });
+    }
+  }
+
+  Future<void> _seedInitialData(Database db) async {
+    final now = DateTime.now().toIso8601String();
+    await db.insert('accounts', {
+      'name': 'صندوق اليومية',
+      'code': '101',
+      'type': 'daily_cash',
+      'openingBalance': 0,
+      'openingIsDebit': 1,
+      'currentBalance': 0,
+    });
+    await db.insert('accounts', {
+      'name': 'الصندوق الرئيسي',
+      'code': '102',
+      'type': 'main_cash',
+      'openingBalance': 0,
+      'openingIsDebit': 1,
+      'currentBalance': 0,
+    });
+    await db.insert('accounts', {
+      'name': 'إيرادات المبيعات والصيانة',
+      'code': '401',
+      'type': 'revenue',
+      'openingBalance': 0,
+      'openingIsDebit': 0,
+      'currentBalance': 0,
+    });
+    await db.insert('accounts', {
+      'name': 'المشتريات والمصروفات',
+      'code': '501',
+      'type': 'expense',
+      'openingBalance': 0,
+      'openingIsDebit': 1,
+      'currentBalance': 0,
+    });
+
+    await db.insert('products', {
+      'sku': 'IP13-128',
+      'name': 'iPhone 13 128GB',
+      'category': 'هواتف ذكية',
+      'barcode': '100013128',
+      'buyPrice': 140000,
+      'wholesalePrice': 152000,
+      'sellPrice': 160000,
+      'stock': 4,
+      'minStock': 2,
+    });
+
+    await db.insert('repairs', {
+      'ticketCode': 'REP-101',
+      'serviceKind': 'hardware',
+      'customerName': 'عميل اختبار',
+      'customerPhone': '771234567',
+      'deviceInfo': 'Samsung A15',
+      'passcode': '',
+      'issue': 'تغيير شاشة',
+      'diagnosis': '',
+      'technicianName': '',
+      'partsCost': 15000,
+      'laborCost': 5000,
+      'discount': 0,
+      'paidDeposit': 5000,
+      'status': 'checking',
+      'createdAt': now,
+    });
+  }
+
+  // --- إعدادات المتجر والمستخدمين ---
+  Future<StoreSettingsModel> getStoreSettings() async {
+    final db = await database;
+    await _ensureV3Tables(db);
+    final rows = await db.query('store_settings', where: 'id = 1');
+    return StoreSettingsModel.fromMap(rows.first);
+  }
+
+  Future<void> saveStoreSettings({
+    required String shopName,
+    required String phone,
+    required String phone2,
+    required String address,
+    required String receiptFooter,
+    required double sarRate,
+    required double usdRate,
+    required bool requireLogin,
+  }) async {
+    final db = await database;
+    await _ensureV3Tables(db);
+    await db.update(
+      'store_settings',
+      {
+        'shopName': shopName.trim(),
+        'phone': phone.trim(),
+        'phone2': phone2.trim(),
+        'address': address.trim(),
+        'receiptFooter': receiptFooter.trim(),
+        'sarRate': sarRate,
+        'usdRate': usdRate,
+        'requireLogin': requireLogin ? 1 : 0,
+      },
+      where: 'id = 1',
+    );
+  }
+
+  Future<List<AppUserModel>> getUsers() async {
+    final db = await database;
+    await _ensureV3Tables(db);
+    final rows = await db.query('app_users', orderBy: 'id ASC');
+    return rows.map(AppUserModel.fromMap).toList();
+  }
+
+  Future<void> addUser({
+    required String username,
+    required String fullName,
+    required String role,
+    required String password,
+  }) async {
+    final db = await database;
+    await _ensureV3Tables(db);
+    await db.insert('app_users', {
+      'username': username.trim(),
+      'fullName': fullName.trim(),
+      'role': role,
+      'passwordHash': hashPassword(password),
+      'isActive': 1,
+    });
+  }
+
+  Future<void> updateUserPassword(int userId, String newPassword) async {
+    final db = await database;
+    await db.update(
+      'app_users',
+      {'passwordHash': hashPassword(newPassword)},
+      where: 'id = ?',
+      whereArgs: [userId],
+    );
+  }
+
+  Future<void> deleteUser(int userId) async {
+    final db = await database;
+    final all = await db.query('app_users');
+    if (all.length <= 1) {
+      throw Exception('يجب الإبقاء على مستخدم واحد على الأقل في النظام');
+    }
+    await db.delete('app_users', where: 'id = ?', whereArgs: [userId]);
+  }
+
+  Future<AppUserModel?> verifyLogin(String username, String password) async {
+    final db = await database;
+    await _ensureV3Tables(db);
+    final rows = await db.query(
+      'app_users',
+      where: 'username = ? AND passwordHash = ? AND isActive = 1',
+      whereArgs: [username.trim(), hashPassword(password)],
+    );
+    if (rows.isEmpty) return null;
+    final user = AppUserModel.fromMap(rows.first);
+    currentUser = user;
+    return user;
+  }
+
+  // --- الحسابات والقيود المزدوجة ---
+  Future<List<AccountModel>> getAccounts({String? type}) async {
+    final db = await database;
+    final rows = type == null
+        ? await db.query('accounts', orderBy: 'id ASC')
+        : await db.query('accounts', where: 'type = ?', whereArgs: [type], orderBy: 'id ASC');
+    return rows.map(AccountModel.fromMap).toList();
+  }
+
+  Future<AccountModel?> getAccountByType(String type) async {
+    final list = await getAccounts(type: type);
+    return list.isNotEmpty ? list.first : null;
+  }
+
+  Future<int> createAccount({
+    required String name,
+    required String code,
+    required String type,
+    double openingBalance = 0,
+    bool openingIsDebit = true,
+  }) async {
+    final db = await database;
+    final signedOpening = openingBalance == 0
+        ? 0.0
+        : (openingIsDebit ? openingBalance.abs() : -openingBalance.abs());
+
+    return db.transaction((txn) async {
+      final id = await txn.insert('accounts', {
+        'name': name,
+        'code': code,
+        'type': type,
+        'openingBalance': openingBalance.abs(),
+        'openingIsDebit': openingIsDebit ? 1 : 0,
+        'currentBalance': signedOpening,
+      });
+
+      if (openingBalance.abs() > 0) {
+        await txn.insert('ledger_entries', {
+          'accountId': id,
+          'referenceType': 'opening',
+          'referenceId': 'OPN-$id',
+          'description': 'رصيد افتتاحي (${openingIsDebit ? "مدين (لك)" : "دائن (عليك)"})',
+          'debit': openingIsDebit ? openingBalance.abs() : 0.0,
+          'credit': openingIsDebit ? 0.0 : openingBalance.abs(),
+          'createdAt': DateTime.now().toIso8601String(),
+        });
+      }
+      return id;
+    });
+  }
+
   Future<void> postDoubleEntry({
     required int debitAccountId,
     required int creditAccountId,
@@ -148,10 +408,11 @@ class DatabaseService {
     required String referenceType,
     required String referenceId,
     required String description,
+    String? customDate,
   }) async {
     if (amount <= 0) return;
     final db = await database;
-    final now = DateTime.now().toIso8601String();
+    final now = customDate ?? DateTime.now().toIso8601String();
 
     await db.transaction((txn) async {
       await txn.insert('ledger_entries', {
@@ -184,52 +445,6 @@ class DatabaseService {
     });
   }
 
-  Future<AccountModel?> getAccountByType(String type) async {
-    final db = await database;
-    final rows = await db.query('accounts', where: 'type = ?', whereArgs: [type], limit: 1);
-    if (rows.isEmpty) return null;
-    return AccountModel.fromMap(rows.first);
-  }
-
-  Future<List<AccountModel>> getAccounts({String? type}) async {
-    final db = await database;
-    final rows = type == null
-        ? await db.query('accounts', orderBy: 'id ASC')
-        : await db.query('accounts', where: 'type = ?', whereArgs: [type], orderBy: 'id ASC');
-    return rows.map(AccountModel.fromMap).toList();
-  }
-
-  Future<int> createAccount({
-    required String name,
-    required String code,
-    required String type,
-    required double openingBalance,
-    required bool openingIsDebit,
-  }) async {
-    final db = await database;
-    final signedOpening = openingIsDebit ? openingBalance : -openingBalance;
-    final id = await db.insert('accounts', {
-      'name': name,
-      'code': code,
-      'type': type,
-      'openingBalance': openingBalance,
-      'openingIsDebit': openingIsDebit ? 1 : 0,
-      'currentBalance': signedOpening,
-    });
-    if (openingBalance > 0) {
-      await db.insert('ledger_entries', {
-        'accountId': id,
-        'referenceType': 'opening',
-        'referenceId': 'OP-$id',
-        'description': 'رصيد افتتاحي (${openingIsDebit ? "مدين" : "دائن"})',
-        'debit': openingIsDebit ? openingBalance : 0.0,
-        'credit': openingIsDebit ? 0.0 : openingBalance,
-        'createdAt': DateTime.now().toIso8601String(),
-      });
-    }
-    return id;
-  }
-
   Future<List<LedgerEntryModel>> getAccountLedger(int accountId) async {
     final db = await database;
     final rows = await db.query(
@@ -241,43 +456,138 @@ class DatabaseService {
     return rows.map(LedgerEntryModel.fromMap).toList();
   }
 
+  Future<double> transferDailyToMainCash() async {
+    final daily = await getAccountByType('daily_cash');
+    final mainCash = await getAccountByType('main_cash');
+    if (daily?.id == null || mainCash?.id == null) return 0.0;
+    if (daily!.currentBalance <= 0) return 0.0;
+
+    final amount = daily.currentBalance;
+    await postDoubleEntry(
+      debitAccountId: mainCash!.id!,
+      creditAccountId: daily.id!,
+      amount: amount,
+      referenceType: 'transfer',
+      referenceId: 'TRF-${DateTime.now().millisecondsSinceEpoch}',
+      description: 'إغلاق وترحيل صندوق اليومية إلى الصندوق الرئيسي',
+    );
+    return amount;
+  }
+
+  // --- المخزون والجرد والتسوية ---
   Future<List<ProductModel>> getProducts() async {
     final db = await database;
     final rows = await db.query('products', orderBy: 'id DESC');
     return rows.map(ProductModel.fromMap).toList();
   }
 
-  Future<void> upsertProduct(ProductModel p) async {
+  Future<void> upsertProduct({
+    required String sku,
+    required String name,
+    required String category,
+    required String barcode,
+    required double buyPrice,
+    required double wholesalePrice,
+    required double sellPrice,
+    required int stock,
+    int minStock = 3,
+  }) async {
     final db = await database;
-    if (p.id == null) {
-      await db.insert('products', p.toMap()..remove('id'));
+    final existing = await db.query('products', where: 'name = ?', whereArgs: [name]);
+    if (existing.isNotEmpty) {
+      final id = existing.first['id'] as int;
+      final oldStock = (existing.first['stock'] as int?) ?? 0;
+      await db.update(
+        'products',
+        {
+          'sku': sku.isEmpty ? (existing.first['sku'] ?? '') : sku,
+          'category': category,
+          'barcode': barcode.isEmpty ? (existing.first['barcode'] ?? '') : barcode,
+          'buyPrice': buyPrice > 0 ? buyPrice : existing.first['buyPrice'],
+          'wholesalePrice': wholesalePrice > 0 ? wholesalePrice : (existing.first['wholesalePrice'] ?? sellPrice),
+          'sellPrice': sellPrice > 0 ? sellPrice : existing.first['sellPrice'],
+          'stock': oldStock + stock,
+          'minStock': minStock,
+        },
+        where: 'id = ?',
+        whereArgs: [id],
+      );
     } else {
-      await db.update('products', p.toMap(), where: 'id = ?', whereArgs: [p.id]);
+      await db.insert('products', {
+        'sku': sku,
+        'name': name,
+        'category': category,
+        'barcode': barcode,
+        'buyPrice': buyPrice,
+        'wholesalePrice': wholesalePrice > 0 ? wholesalePrice : sellPrice,
+        'sellPrice': sellPrice,
+        'stock': stock,
+        'minStock': minStock,
+      });
     }
   }
 
-  /// تنفيذ فاتورة بيع (نقدي أو آجل أو جزئي) مع خصم المخزون وتوليد القيود المحاسبية
+  Future<void> adjustProductStock({
+    required int productId,
+    required int newStock,
+    required String reason,
+  }) async {
+    final db = await database;
+    final rows = await db.query('products', where: 'id = ?', whereArgs: [productId]);
+    if (rows.isEmpty) return;
+    final oldStock = (rows.first['stock'] as int?) ?? 0;
+    final diff = newStock - oldStock;
+    final buyPrice = ((rows.first['buyPrice'] as num?) ?? 0).toDouble();
+
+    await db.update('products', {'stock': newStock}, where: 'id = ?', whereArgs: [productId]);
+
+    if (diff != 0 && buyPrice > 0) {
+      final expAcc = await getAccountByType('expense');
+      final revAcc = await getAccountByType('revenue');
+      final value = diff.abs() * buyPrice;
+      final ref = 'ADJ-${DateTime.now().millisecondsSinceEpoch.toString().substring(6)}';
+      if (diff < 0 && expAcc?.id != null && revAcc?.id != null) {
+        await postDoubleEntry(
+          debitAccountId: expAcc!.id!,
+          creditAccountId: revAcc!.id!,
+          amount: value,
+          referenceType: 'inventory_adj',
+          referenceId: ref,
+          description: 'تسوية جرد مخزون ($reason) للكمية ${diff.abs()}',
+        );
+      } else if (diff > 0 && expAcc?.id != null && revAcc?.id != null) {
+        await postDoubleEntry(
+          debitAccountId: revAcc!.id!,
+          creditAccountId: expAcc!.id!,
+          amount: value,
+          referenceType: 'inventory_adj',
+          referenceId: ref,
+          description: 'زيادة جرد مخزون ($reason) للكمية $diff',
+        );
+      }
+    }
+  }
+
+  // --- المبيعات والمشتريات ---
   Future<void> recordSaleInvoice({
     required String invoiceNumber,
-    required int? customerAccountId,
+    int? customerAccountId,
     required int cashAccountId,
     required int revenueAccountId,
-    required String paymentMode, // cash, credit, partial
+    required String paymentMode,
     required double subtotal,
     required double discount,
     required double paidAmount,
-    required List<Map<String, dynamic>> items, // productId, productName, qty, unitPrice
+    required List<Map<String, dynamic>> items,
   }) async {
     final total = (subtotal - discount).clamp(0.0, double.infinity);
     final effectivePaid = paymentMode == 'cash'
         ? total
-        : paymentMode == 'credit'
-            ? 0.0
-            : paidAmount.clamp(0.0, total);
-    final remainingCredit = (total - effectivePaid).clamp(0.0, double.infinity);
+        : (paymentMode == 'credit' ? 0.0 : paidAmount.clamp(0.0, total));
+    final creditRemaining = (total - effectivePaid).clamp(0.0, double.infinity);
 
-    if (remainingCredit > 0 && customerAccountId == null) {
-      throw Exception('يجب اختيار حساب عميل للفواتير الآجلة أو الجزئية');
+    if (creditRemaining > 0 && customerAccountId == null) {
+      throw Exception('يرجى اختيار عميل مسجل عند البيع الآجل أو الجزئي');
     }
 
     final db = await database;
@@ -286,118 +596,84 @@ class DatabaseService {
     await db.transaction((txn) async {
       final invId = await txn.insert('invoices', {
         'invoiceNumber': invoiceNumber,
-        'kind': 'sale',
+        'invoiceType': 'sale',
         'partyAccountId': customerAccountId,
-        'cashAccountId': cashAccountId,
         'paymentMode': paymentMode,
         'subtotal': subtotal,
         'discount': discount,
-        'paidAmount': effectivePaid,
         'total': total,
+        'paidAmount': effectivePaid,
         'createdAt': now,
       });
 
-      for (final it in items) {
-        final qty = it['qty'] as int;
-        final unitPrice = (it['unitPrice'] as num).toDouble();
-        final lineTotal = qty * unitPrice;
-        final productId = it['productId'] as int?;
-
+      for (final item in items) {
+        final pid = item['productId'] as int?;
+        final qty = item['qty'] as int;
+        final unitPrice = (item['unitPrice'] as num).toDouble();
         await txn.insert('invoice_items', {
           'invoiceId': invId,
-          'productId': productId,
-          'productName': it['productName'],
+          'productId': pid,
+          'productName': item['productName'],
           'qty': qty,
           'unitPrice': unitPrice,
-          'lineTotal': lineTotal,
+          'lineTotal': qty * unitPrice,
         });
-
-        if (productId != null) {
+        if (pid != null) {
           await txn.rawUpdate(
-            'UPDATE products SET stock = stock - ? WHERE id = ?',
-            [qty, productId],
+            'UPDATE products SET stock = CASE WHEN stock - ? < 0 THEN 0 ELSE stock - ? END WHERE id = ?',
+            [qty, qty, pid],
           );
         }
       }
-
-      // قيد الإيراد: دائن لحساب الإيرادات
-      if (total > 0) {
-        await txn.insert('ledger_entries', {
-          'accountId': revenueAccountId,
-          'referenceType': 'sale',
-          'referenceId': invoiceNumber,
-          'description': 'فاتورة مبيعات رقم $invoiceNumber',
-          'debit': 0.0,
-          'credit': total,
-          'createdAt': now,
-        });
-        await txn.rawUpdate(
-          'UPDATE accounts SET currentBalance = currentBalance - ? WHERE id = ?',
-          [total, revenueAccountId],
-        );
-      }
-
-      // الجزء المدفوع نقداً / بنكياً: مدين لحساب الصندوق أو البنك
-      if (effectivePaid > 0) {
-        await txn.insert('ledger_entries', {
-          'accountId': cashAccountId,
-          'referenceType': 'sale',
-          'referenceId': invoiceNumber,
-          'description': 'مقبوضات فاتورة بيع $invoiceNumber',
-          'debit': effectivePaid,
-          'credit': 0.0,
-          'createdAt': now,
-        });
-        await txn.rawUpdate(
-          'UPDATE accounts SET currentBalance = currentBalance + ? WHERE id = ?',
-          [effectivePaid, cashAccountId],
-        );
-      }
-
-      // الجزء الآجل: مدين لحساب العميل (يزيد رصيد المدين = فلوس لك عند العميل)
-      if (remainingCredit > 0 && customerAccountId != null) {
-        await txn.insert('ledger_entries', {
-          'accountId': customerAccountId,
-          'referenceType': 'sale',
-          'referenceId': invoiceNumber,
-          'description': 'آجل فاتورة بيع $invoiceNumber',
-          'debit': remainingCredit,
-          'credit': 0.0,
-          'createdAt': now,
-        });
-        await txn.rawUpdate(
-          'UPDATE accounts SET currentBalance = currentBalance + ? WHERE id = ?',
-          [remainingCredit, customerAccountId],
-        );
-      }
     });
+
+    if (effectivePaid > 0) {
+      await postDoubleEntry(
+        debitAccountId: cashAccountId,
+        creditAccountId: revenueAccountId,
+        amount: effectivePaid,
+        referenceType: 'sale',
+        referenceId: invoiceNumber,
+        description: 'فاتورة مبيعات نقدية رقم $invoiceNumber',
+        customDate: now,
+      );
+    }
+
+    if (creditRemaining > 0 && customerAccountId != null) {
+      await postDoubleEntry(
+        debitAccountId: customerAccountId,
+        creditAccountId: revenueAccountId,
+        amount: creditRemaining,
+        referenceType: 'sale_credit',
+        referenceId: invoiceNumber,
+        description: 'ذمم بيع آجل على العميل • فاتورة $invoiceNumber',
+        customDate: now,
+      );
+    }
   }
 
-  /// تنفيذ فاتورة مشتريات (إضافة أو تحديث صنف في المخزون + تحديث تكلفة الشراء + قيود مزدوجة)
   Future<void> recordPurchaseInvoice({
     required String invoiceNumber,
-    required int? supplierAccountId,
+    int? supplierAccountId,
     required int cashAccountId,
     required int expenseAccountId,
-    required String paymentMode, // cash, credit, partial
+    required String paymentMode,
     required double discount,
     required double paidAmount,
-    required List<Map<String, dynamic>> items, // sku, productName, category, barcode, buyPrice, sellPrice, qty
+    required List<Map<String, dynamic>> items,
   }) async {
     double subtotal = 0;
-    for (final it in items) {
-      subtotal += (it['qty'] as int) * (it['buyPrice'] as num).toDouble();
+    for (final item in items) {
+      subtotal += (item['qty'] as int) * (item['buyPrice'] as num).toDouble();
     }
     final total = (subtotal - discount).clamp(0.0, double.infinity);
     final effectivePaid = paymentMode == 'cash'
         ? total
-        : paymentMode == 'credit'
-            ? 0.0
-            : paidAmount.clamp(0.0, total);
-    final remainingCredit = (total - effectivePaid).clamp(0.0, double.infinity);
+        : (paymentMode == 'credit' ? 0.0 : paidAmount.clamp(0.0, total));
+    final creditRemaining = (total - effectivePaid).clamp(0.0, double.infinity);
 
-    if (remainingCredit > 0 && supplierAccountId == null) {
-      throw Exception('يجب اختيار حساب مورد لفواتير الشراء الآجلة أو الجزئية');
+    if (creditRemaining > 0 && supplierAccountId == null) {
+      throw Exception('يرجى اختيار مورد مسجل عند الشراء الآجل أو الجزئي');
     }
 
     final db = await database;
@@ -406,239 +682,194 @@ class DatabaseService {
     await db.transaction((txn) async {
       final invId = await txn.insert('invoices', {
         'invoiceNumber': invoiceNumber,
-        'kind': 'purchase',
+        'invoiceType': 'purchase',
         'partyAccountId': supplierAccountId,
-        'cashAccountId': cashAccountId,
         'paymentMode': paymentMode,
         'subtotal': subtotal,
         'discount': discount,
-        'paidAmount': effectivePaid,
         'total': total,
+        'paidAmount': effectivePaid,
         'createdAt': now,
       });
 
-      for (final it in items) {
-        final name = it['productName'].toString();
-        final sku = (it['sku'] ?? '').toString();
-        final category = (it['category'] ?? 'إكسسوارات').toString();
-        final barcode = (it['barcode'] ?? '').toString();
-        final qty = it['qty'] as int;
-        final buyPrice = (it['buyPrice'] as num).toDouble();
-        final sellPrice = (it['sellPrice'] as num).toDouble();
-
-        final existing = await txn.query('products', where: 'name = ?', whereArgs: [name], limit: 1);
-        int productId;
-        if (existing.isNotEmpty) {
-          productId = existing.first['id'] as int;
-          final currentStock = (existing.first['stock'] as int?) ?? 0;
-          await txn.update(
-            'products',
-            {
-              'stock': currentStock + qty,
-              'buyPrice': buyPrice,
-              if (sellPrice > 0) 'sellPrice': sellPrice,
-              if (sku.isNotEmpty) 'sku': sku,
-              if (barcode.isNotEmpty) 'barcode': barcode,
-            },
-            where: 'id = ?',
-            whereArgs: [productId],
-          );
-        } else {
-          productId = await txn.insert('products', {
-            'sku': sku,
-            'name': name,
-            'category': category,
-            'barcode': barcode,
-            'buyPrice': buyPrice,
-            'sellPrice': sellPrice > 0 ? sellPrice : buyPrice * 1.25,
-            'stock': qty,
-            'minStock': 3,
-          });
-        }
-
+      for (final item in items) {
+        final qty = item['qty'] as int;
+        final buyPrice = (item['buyPrice'] as num).toDouble();
+        final sellPrice = ((item['sellPrice'] as num?) ?? buyPrice).toDouble();
+        final wholesalePrice = ((item['wholesalePrice'] as num?) ?? sellPrice).toDouble();
         await txn.insert('invoice_items', {
           'invoiceId': invId,
-          'productId': productId,
-          'productName': name,
+          'productId': null,
+          'productName': item['productName'],
           'qty': qty,
           'unitPrice': buyPrice,
           'lineTotal': qty * buyPrice,
         });
-      }
 
-      // مدين لحساب المشتريات/المصروفات
-      if (total > 0) {
-        await txn.insert('ledger_entries', {
-          'accountId': expenseAccountId,
-          'referenceType': 'purchase',
-          'referenceId': invoiceNumber,
-          'description': 'فاتورة مشتريات رقم $invoiceNumber',
-          'debit': total,
-          'credit': 0.0,
-          'createdAt': now,
-        });
-        await txn.rawUpdate(
-          'UPDATE accounts SET currentBalance = currentBalance + ? WHERE id = ?',
-          [total, expenseAccountId],
-        );
-      }
-
-      // المدفوع نقداً/بنكياً: دائن للصندوق أو البنك (ينقص رصيده)
-      if (effectivePaid > 0) {
-        await txn.insert('ledger_entries', {
-          'accountId': cashAccountId,
-          'referenceType': 'purchase',
-          'referenceId': invoiceNumber,
-          'description': 'سداد فاتورة شراء $invoiceNumber',
-          'debit': 0.0,
-          'credit': effectivePaid,
-          'createdAt': now,
-        });
-        await txn.rawUpdate(
-          'UPDATE accounts SET currentBalance = currentBalance - ? WHERE id = ?',
-          [effectivePaid, cashAccountId],
-        );
-      }
-
-      // الجزء الآجل: دائن للمورد (يزيد الالتزام السالب = فلوس عليك للمورد)
-      if (remainingCredit > 0 && supplierAccountId != null) {
-        await txn.insert('ledger_entries', {
-          'accountId': supplierAccountId,
-          'referenceType': 'purchase',
-          'referenceId': invoiceNumber,
-          'description': 'آجل فاتورة شراء $invoiceNumber',
-          'debit': 0.0,
-          'credit': remainingCredit,
-          'createdAt': now,
-        });
-        await txn.rawUpdate(
-          'UPDATE accounts SET currentBalance = currentBalance - ? WHERE id = ?',
-          [remainingCredit, supplierAccountId],
-        );
+        final existing = await txn.query('products', where: 'name = ?', whereArgs: [item['productName']]);
+        if (existing.isNotEmpty) {
+          final pid = existing.first['id'] as int;
+          await txn.rawUpdate(
+            'UPDATE products SET stock = stock + ?, buyPrice = ?, wholesalePrice = ?, sellPrice = ? WHERE id = ?',
+            [qty, buyPrice, wholesalePrice, sellPrice, pid],
+          );
+        } else {
+          await txn.insert('products', {
+            'sku': item['sku'] ?? '',
+            'name': item['productName'],
+            'category': item['category'] ?? 'عام',
+            'barcode': item['barcode'] ?? '',
+            'buyPrice': buyPrice,
+            'wholesalePrice': wholesalePrice,
+            'sellPrice': sellPrice,
+            'stock': qty,
+            'minStock': 3,
+          });
+        }
       }
     });
-  }
 
-  /// ترحيل صندوق اليومية بالكامل إلى الصندوق الرئيسي بقيد مزدوج
-  Future<double> transferDailyToMainCash() async {
-    final daily = await getAccountByType('daily_cash');
-    final mainCash = await getAccountByType('main_cash');
-    if (daily == null || mainCash == null || daily.id == null || mainCash.id == null) {
-      throw Exception('حسابات الصندوق غير متوفرة');
+    if (effectivePaid > 0) {
+      await postDoubleEntry(
+        debitAccountId: expenseAccountId,
+        creditAccountId: cashAccountId,
+        amount: effectivePaid,
+        referenceType: 'purchase',
+        referenceId: invoiceNumber,
+        description: 'فاتورة مشتريات نقدية رقم $invoiceNumber',
+        customDate: now,
+      );
     }
-    final amount = daily.currentBalance;
-    if (amount <= 0) return 0;
 
-    final db = await database;
-    final now = DateTime.now().toIso8601String();
-    final ref = 'TR-${DateTime.now().millisecondsSinceEpoch}';
-
-    await db.transaction((txn) async {
-      await txn.insert('ledger_entries', {
-        'accountId': mainCash.id!,
-        'referenceType': 'transfer',
-        'referenceId': ref,
-        'description': 'ترحيل رصيد صندوق اليومية إلى الصندوق الرئيسي',
-        'debit': amount,
-        'credit': 0.0,
-        'createdAt': now,
-      });
-      await txn.rawUpdate(
-        'UPDATE accounts SET currentBalance = currentBalance + ? WHERE id = ?',
-        [amount, mainCash.id!],
+    if (creditRemaining > 0 && supplierAccountId != null) {
+      await postDoubleEntry(
+        debitAccountId: expenseAccountId,
+        creditAccountId: supplierAccountId,
+        amount: creditRemaining,
+        referenceType: 'purchase_credit',
+        referenceId: invoiceNumber,
+        description: 'ذمم شراء آجل للمورد • فاتورة $invoiceNumber',
+        customDate: now,
       );
-
-      await txn.insert('ledger_entries', {
-        'accountId': daily.id!,
-        'referenceType': 'transfer',
-        'referenceId': ref,
-        'description': 'ترحيل إلى الصندوق الرئيسي وتصفير اليومية',
-        'debit': 0.0,
-        'credit': amount,
-        'createdAt': now,
-      });
-      await txn.rawUpdate(
-        'UPDATE accounts SET currentBalance = currentBalance - ? WHERE id = ?',
-        [amount, daily.id!],
-      );
-    });
-    return amount;
+    }
   }
 
-  /// إضافة تذكرة صيانة مع تسجيل عربون أولي في صندوق اليومية إن وُجد
-  Future<void> createRepairTicket({
-    required String ticketCode,
-    required String customerName,
-    required String customerPhone,
-    required String deviceInfo,
-    required String issue,
-    required double partsCost,
-    required double laborCost,
-    required double paidDeposit,
-  }) async {
+  Future<List<Map<String, dynamic>>> getInvoices({String? type}) async {
     final db = await database;
-    final now = DateTime.now().toIso8601String();
-    final daily = await getAccountByType('daily_cash');
-    final revenue = await getAccountByType('revenue');
-
-    await db.transaction((txn) async {
-      await txn.insert('repairs', {
-        'ticketCode': ticketCode,
-        'customerName': customerName,
-        'customerPhone': customerPhone,
-        'deviceInfo': deviceInfo,
-        'issue': issue,
-        'status': 'checking',
-        'partsCost': partsCost,
-        'laborCost': laborCost,
-        'paidDeposit': paidDeposit,
-        'createdAt': now,
-      });
-
-      if (paidDeposit > 0 && daily?.id != null && revenue?.id != null) {
-        await txn.insert('ledger_entries', {
-          'accountId': daily!.id!,
-          'referenceType': 'repair',
-          'referenceId': ticketCode,
-          'description': 'عربون صيانة $ticketCode - $deviceInfo',
-          'debit': paidDeposit,
-          'credit': 0.0,
-          'createdAt': now,
-        });
-        await txn.rawUpdate(
-          'UPDATE accounts SET currentBalance = currentBalance + ? WHERE id = ?',
-          [paidDeposit, daily.id!],
-        );
-
-        await txn.insert('ledger_entries', {
-          'accountId': revenue!.id!,
-          'referenceType': 'repair',
-          'referenceId': ticketCode,
-          'description': 'عربون صيانة $ticketCode - $customerName',
-          'debit': 0.0,
-          'credit': paidDeposit,
-          'createdAt': now,
-        });
-        await txn.rawUpdate(
-          'UPDATE accounts SET currentBalance = currentBalance - ? WHERE id = ?',
-          [paidDeposit, revenue.id!],
-        );
-      }
-    });
+    if (type == null) {
+      return db.query('invoices', orderBy: 'id DESC');
+    }
+    return db.query('invoices', where: 'invoiceType = ?', whereArgs: [type], orderBy: 'id DESC');
   }
 
+  // --- الصيانة والبرمجة ---
   Future<List<Map<String, dynamic>>> getRepairs() async {
     final db = await database;
     return db.query('repairs', orderBy: 'id DESC');
   }
 
+  Future<void> createRepairTicket({
+    required String ticketCode,
+    String serviceKind = 'hardware',
+    required String customerName,
+    required String customerPhone,
+    required String deviceInfo,
+    String passcode = '',
+    required String issue,
+    String technicianName = '',
+    required double partsCost,
+    required double laborCost,
+    double discount = 0,
+    required double paidDeposit,
+  }) async {
+    final db = await database;
+    final now = DateTime.now().toIso8601String();
+    await db.insert('repairs', {
+      'ticketCode': ticketCode,
+      'serviceKind': serviceKind,
+      'customerName': customerName,
+      'customerPhone': customerPhone,
+      'deviceInfo': deviceInfo,
+      'passcode': passcode,
+      'issue': issue,
+      'diagnosis': '',
+      'technicianName': technicianName,
+      'partsCost': partsCost,
+      'laborCost': laborCost,
+      'discount': discount,
+      'paidDeposit': paidDeposit,
+      'status': 'checking',
+      'createdAt': now,
+    });
+
+    if (paidDeposit > 0) {
+      final daily = await getAccountByType('daily_cash');
+      final rev = await getAccountByType('revenue');
+      if (daily?.id != null && rev?.id != null) {
+        await postDoubleEntry(
+          debitAccountId: daily!.id!,
+          creditAccountId: rev!.id!,
+          amount: paidDeposit,
+          referenceType: 'repair_deposit',
+          referenceId: ticketCode,
+          description: 'عربون صيانة ($deviceInfo - $customerName) • $ticketCode',
+          customDate: now,
+        );
+      }
+    }
+  }
+
+  Future<void> updateRepairDetails({
+    required int id,
+    required String status,
+    required String technicianName,
+    required double partsCost,
+    required double laborCost,
+    required double discount,
+    required String diagnosis,
+    bool collectRemainingOnDelivery = false,
+  }) async {
+    final db = await database;
+    final rows = await db.query('repairs', where: 'id = ?', whereArgs: [id]);
+    if (rows.isEmpty) return;
+    final t = rows.first;
+    final prevStatus = t['status'] as String? ?? 'checking';
+    final paidDeposit = ((t['paidDeposit'] as num?) ?? 0).toDouble();
+    final netTotal = (partsCost + laborCost - discount).clamp(0.0, double.infinity);
+    final remaining = (netTotal - paidDeposit).clamp(0.0, double.infinity);
+
+    await db.update(
+      'repairs',
+      {
+        'status': status,
+        'technicianName': technicianName,
+        'partsCost': partsCost,
+        'laborCost': laborCost,
+        'discount': discount,
+        'diagnosis': diagnosis,
+      },
+      where: 'id = ?',
+      whereArgs: [id],
+    );
+
+    if (status == 'delivered' && prevStatus != 'delivered' && collectRemainingOnDelivery && remaining > 0) {
+      final daily = await getAccountByType('daily_cash');
+      final rev = await getAccountByType('revenue');
+      if (daily?.id != null && rev?.id != null) {
+        await postDoubleEntry(
+          debitAccountId: daily!.id!,
+          creditAccountId: rev!.id!,
+          amount: remaining,
+          referenceType: 'repair_delivery',
+          referenceId: t['ticketCode'] as String,
+          description: 'تحصيل باقي أجور صيانة (${t['deviceInfo']} - ${t['customerName']}) • ${t['ticketCode']}',
+        );
+      }
+    }
+  }
+
   Future<void> updateRepairStatus(int id, String status) async {
     final db = await database;
     await db.update('repairs', {'status': status}, where: 'id = ?', whereArgs: [id]);
-  }
-
-  Future<List<Map<String, dynamic>>> getRecentInvoices() async {
-    final db = await database;
-    return db.query('invoices', orderBy: 'id DESC', limit: 30);
   }
 }
