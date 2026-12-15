@@ -10,30 +10,17 @@ void main() async {
   runApp(const MahsabiProApp());
 }
 
-class MahsabiProApp extends StatefulWidget {
+class MahsabiProApp extends StatelessWidget {
   const MahsabiProApp({super.key});
-
-  @override
-  State<MahsabiProApp> createState() => _MahsabiProAppState();
-}
-
-class _MahsabiProAppState extends State<MahsabiProApp> {
-  ThemeMode _themeMode = ThemeMode.system;
-
-  void _toggleTheme() {
-    setState(() {
-      _themeMode = _themeMode == ThemeMode.dark ? ThemeMode.light : ThemeMode.dark;
-    });
-  }
 
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
       title: 'محاسبي برو',
       debugShowCheckedModeBanner: false,
-      theme: AppTheme.lightTheme,
+      theme: AppTheme.darkTheme,
       darkTheme: AppTheme.darkTheme,
-      themeMode: _themeMode,
+      themeMode: ThemeMode.dark,
       locale: const Locale('ar'),
       supportedLocales: const [Locale('ar'), Locale('en')],
       localizationsDelegates: const [
@@ -41,7 +28,7 @@ class _MahsabiProAppState extends State<MahsabiProApp> {
         GlobalWidgetsLocalizations.delegate,
         GlobalCupertinoLocalizations.delegate,
       ],
-      home: DashboardScreen(onToggleTheme: _toggleTheme, isDark: _themeMode == ThemeMode.dark),
+      home: const DashboardScreen(),
     );
   }
 }
