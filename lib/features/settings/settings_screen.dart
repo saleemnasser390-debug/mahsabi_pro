@@ -126,11 +126,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     role: role,
                     password: passCtrl.text,
                   );
-                  if (!mounted) return;
+                  if (!context.mounted) return;
                   Navigator.pop(context);
                   await _loadAll();
-                } catch (e) {
-                  if (!mounted) return;
+                  if (!context.mounted) return;
                   ScaffoldMessenger.of(context).showSnackBar(
                     const SnackBar(content: Text('اسم المستخدم موجود مسبقاً')),
                   );
@@ -213,9 +212,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
               if (raw.isEmpty) return;
               try {
                 await ExportService.restoreJsonBackupString(raw);
-                if (!mounted) return;
+                if (!context.mounted) return;
                 Navigator.pop(context);
                 await _loadAll();
+                if (!context.mounted) return;
                 ScaffoldMessenger.of(context).showSnackBar(
                   const SnackBar(content: Text('تمت استعادة النسخة الاحتياطية بنجاح')),
                 );
