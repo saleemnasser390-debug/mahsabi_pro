@@ -1,7 +1,7 @@
 name: mahsabi_pro
-description: نظام محاسبي متكامل للمتاجر والصيانة والذمم والمخزون مع قيود تلقائية وتصدير شامل.
+description: نظام محاسبي متكامل لمحلات الجوالات والصيانة والذمم والمخزون مع قيود مزدوجة وتصدير شامل.
 publish_to: 'none'
-version: 2.0.0+1
+version: 2.1.0+2
 
 environment:
   sdk: '>=3.2.0 <4.0.0'
@@ -16,7 +16,6 @@ dependencies:
   path_provider: ^2.1.4
   share_plus: ^10.0.2
   intl: ^0.19.0
-  fl_chart: ^0.69.0
 
 dev_dependencies:
   flutter_test:
