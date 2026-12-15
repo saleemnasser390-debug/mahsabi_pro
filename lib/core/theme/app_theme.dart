@@ -28,7 +28,7 @@ class AppTheme {
           surface: bgDark,
         ),
         scaffoldBackgroundColor: bgDark,
-        cardTheme: const CardTheme(
+        cardTheme: const CardThemeData(
           elevation: 0,
           color: cardDark,
           shape: RoundedRectangleBorder(
