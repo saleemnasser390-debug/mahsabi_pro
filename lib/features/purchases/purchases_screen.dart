@@ -99,7 +99,7 @@ class _PurchasesScreenState extends State<PurchasesScreen> {
         paidAmount: double.tryParse(_paidCtrl.text) ?? 0.0,
         items: _lines,
       );
-      if (!context.mounted) return;
+      if (!mounted) return;
       setState(() {
         _lines.clear();
         _paidCtrl.text = '0';
@@ -113,7 +113,7 @@ class _PurchasesScreenState extends State<PurchasesScreen> {
       );
     } catch (e) {
       setState(() => _saving = false);
-      if (!context.mounted) return;
+      if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text(e.toString().replaceFirst('Exception: ', ''))),
       );
