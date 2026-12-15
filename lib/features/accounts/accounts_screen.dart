@@ -134,7 +134,7 @@ class _AccountsScreenState extends State<AccountsScreen> {
                   openingBalance: openVal,
                   openingIsDebit: isDebit,
                 );
-                if (!mounted) return;
+                if (!context.mounted) return;
                 Navigator.pop(context);
                 await _loadAccounts();
               },
@@ -345,7 +345,7 @@ class _AccountsScreenState extends State<AccountsScreen> {
                         );
                       }
 
-                      if (!mounted) return;
+                      if (!context.mounted) return;
                       Navigator.pop(context);
                       await _loadAccounts();
                     },
@@ -570,7 +570,7 @@ class _AccountsScreenState extends State<AccountsScreen> {
                         );
                       }
 
-                      if (!mounted) return;
+                      if (!context.mounted) return;
                       Navigator.pop(context);
                       await _loadAccounts();
                     },
@@ -592,7 +592,7 @@ class _AccountsScreenState extends State<AccountsScreen> {
         dailyAcc?.id != null ? await DatabaseService.instance.getAccountLedger(dailyAcc!.id!) : [];
     DateTime selectedDate = DateTime.now();
 
-    if (!mounted) return;
+    if (!context.mounted) return;
     await showModalBottomSheet(
       context: context,
       isScrollControlled: true,
@@ -965,6 +965,13 @@ class _AccountsScreenState extends State<AccountsScreen> {
           ],
         ),
       ),
+      floatingActionButton: FloatingActionButton.extended(
+        backgroundColor: AppTheme.salesEmerald,
+        foregroundColor: Colors.black,
+        onPressed: _openVoucherDialog,
+        icon: const Icon(Icons.receipt),
+        label: const Text('سند قبض / صرف', style: TextStyle(fontWeight: FontWeight.bold)),
+      ),
       body: _loading
           ? const Center(child: CircularProgressIndicator(color: AppTheme.goldPrimary))
           : SingleChildScrollView(
@@ -1035,6 +1042,108 @@ class _AccountsScreenState extends State<AccountsScreen> {
             ),
     );
   }
+  Future<void> _openVoucherDialog() async {
+    final parties = _accounts.where((a) => a.type == 'customer' || a.type == 'supplier').toList();
+    final cashAccs = _accounts.where((a) => a.type == 'daily_cash' || a.type == 'main_cash' || a.type == 'bank').toList();
+    if (parties.isEmpty || cashAccs.isEmpty) {
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('تأكد من وجود حساب عميل/مورد وحساب صندوق أولاً')),
+      );
+      return;
+    }
+    String vType = 'receipt';
+    int? partyId = parties.first.id;
+    int? cashId = cashAccs.first.id;
+    final amtCtrl = TextEditingController();
+    final noteCtrl = TextEditingController();
+
+    await showDialog(
+      context: context,
+      builder: (_) => StatefulBuilder(
+        builder: (context, setD) => AlertDialog(
+          backgroundColor: AppTheme.cardDark,
+          title: const Text('إصدار سند قبض أو صرف'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                DropdownButtonFormField<String>(
+                  value: vType,
+                  decoration: const InputDecoration(labelText: 'نوع السند'),
+                  items: const [
+                    DropdownMenuItem(value: 'receipt', child: Text('سند قبض (تحصيل من عميل)')),
+                    DropdownMenuItem(value: 'payment', child: Text('سند صرف (سداد لمورد)')),
+                  ],
+                  onChanged: (v) {
+                    if (v != null) setD(() => vType = v);
+                  },
+                ),
+                const SizedBox(height: 8),
+                DropdownButtonFormField<int>(
+                  value: partyId,
+                  decoration: const InputDecoration(labelText: 'الحساب (عميل / مورد)'),
+                  items: parties.map((p) => DropdownMenuItem<int>(value: p.id!, child: Text(p.name))).toList(),
+                  onChanged: (v) => setD(() => partyId = v),
+                ),
+                const SizedBox(height: 8),
+                DropdownButtonFormField<int>(
+                  value: cashId,
+                  decoration: const InputDecoration(labelText: 'الصندوق / الحساب النقدي'),
+                  items: cashAccs.map((c) => DropdownMenuItem<int>(value: c.id!, child: Text(c.name))).toList(),
+                  onChanged: (v) => setD(() => cashId = v),
+                ),
+                const SizedBox(height: 8),
+                TextField(
+                  controller: amtCtrl,
+                  keyboardType: TextInputType.number,
+                  decoration: const InputDecoration(labelText: 'المبلغ'),
+                ),
+                const SizedBox(height: 8),
+                TextField(
+                  controller: noteCtrl,
+                  decoration: const InputDecoration(labelText: 'البيان / ملاحظة'),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(context), child: const Text('إلغاء')),
+            FilledButton(
+              style: FilledButton.styleFrom(backgroundColor: AppTheme.goldPrimary, foregroundColor: Colors.black),
+              onPressed: () async {
+                final amt = double.tryParse(amtCtrl.text) ?? 0;
+                if (partyId == null || cashId == null) return;
+                try {
+                  await DatabaseService.instance.recordVoucher(
+                    voucherType: vType,
+                    partyAccountId: partyId!,
+                    cashAccountId: cashId!,
+                    amount: amt,
+                    note: noteCtrl.text,
+                  );
+                  if (!context.mounted) return;
+                  Navigator.pop(context);
+                  await _loadAccounts();
+                  if (!context.mounted) return;
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(content: Text('تم ترحيل السند إلى دفتر اليومية بنجاح')),
+                  );
+                } catch (e) {
+                  if (!context.mounted) return;
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(content: Text(e.toString().replaceFirst('Exception: ', ''))),
+                  );
+                }
+              },
+              child: const Text('ترحيل السند', style: TextStyle(fontWeight: FontWeight.bold)),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
 }
 
 class _ColorTabButton extends StatelessWidget {
