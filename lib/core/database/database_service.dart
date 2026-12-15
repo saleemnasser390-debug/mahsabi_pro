@@ -313,6 +313,7 @@ class DatabaseService {
     required String role,
     required String password,
   }) async {
+    assertRole(['admin'], 'إضافة مستخدم جديد');
     final db = await database;
     await _ensureV3Tables(db);
     await db.insert('app_users', {
@@ -335,12 +336,33 @@ class DatabaseService {
   }
 
   Future<void> deleteUser(int userId) async {
+    assertRole(['admin'], 'حذف مستخدم');
     final db = await database;
     final all = await db.query('app_users');
     if (all.length <= 1) {
       throw Exception('يجب الإبقاء على مستخدم واحد على الأقل في النظام');
     }
     await db.delete('app_users', where: 'id = ?', whereArgs: [userId]);
+  }
+
+  static void logout() {
+    currentUser = null;
+  }
+
+  static String get currentRole => currentUser?.role ?? 'admin';
+
+  static bool hasAnyRole(List<String> allowedRoles, {bool enforceWhenNoUser = false}) {
+    final user = currentUser;
+    if (user == null) {
+      return !enforceWhenNoUser;
+    }
+    return allowedRoles.contains(user.role);
+  }
+
+  static void assertRole(List<String> allowedRoles, String actionLabel, {bool enforceWhenNoUser = false}) {
+    if (!hasAnyRole(allowedRoles, enforceWhenNoUser: enforceWhenNoUser)) {
+      throw Exception('عذراً، صلاحيتك الحالية لا تسمح بتنفيذ: $actionLabel');
+    }
   }
 
   Future<AppUserModel?> verifyLogin(String username, String password) async {
@@ -463,6 +485,7 @@ class DatabaseService {
   }
 
   Future<double> transferDailyToMainCash() async {
+    assertRole(['admin', 'cashier'], 'ترحيل صندوق اليومية إلى الصندوق الرئيسي');
     final daily = await getAccountByType('daily_cash');
     final mainCash = await getAccountByType('main_cash');
     if (daily?.id == null || mainCash?.id == null) return 0.0;
@@ -766,9 +789,73 @@ class DatabaseService {
     return db.query('invoices', where: 'invoiceType = ?', whereArgs: [type], orderBy: 'id DESC');
   }
 
+  Future<List<Map<String, dynamic>>> getInvoiceItems(int invoiceId) async {
+    final db = await database;
+    return db.query('invoice_items', where: 'invoiceId = ?', whereArgs: [invoiceId], orderBy: 'id ASC');
+  }
+
+  static String generateUniqueCode(String prefix) {
+    final now = DateTime.now();
+    final micro = now.microsecondsSinceEpoch.toRadixString(36).toUpperCase();
+    final tail = micro.length > 6 ? micro.substring(micro.length - 6) : micro;
+    return '$prefix-$tail';
+  }
+
   Future<List<Map<String, dynamic>>> getRepairs() async {
     final db = await database;
     return db.query('repairs', orderBy: 'id DESC');
+  }
+
+  Future<void> restoreFromBackupMap(Map<String, dynamic> payload) async {
+    assertRole(['admin'], 'استعادة النسخة الاحتياطية');
+    final db = await database;
+    await _ensureV3Tables(db);
+
+    const tables = [
+      'store_settings',
+      'app_users',
+      'accounts',
+      'ledger_entries',
+      'products',
+      'invoices',
+      'invoice_items',
+      'repairs',
+    ];
+
+    for (final t in tables) {
+      if (!payload.containsKey(t) || payload[t] is! List) {
+        throw Exception('ملف النسخة الاحتياطية يفتقد جدول "$t"');
+      }
+    }
+
+    await db.transaction((txn) async {
+      for (final t in [
+        'invoice_items',
+        'invoices',
+        'ledger_entries',
+        'repairs',
+        'products',
+        'accounts',
+        'app_users',
+        'store_settings',
+      ]) {
+        await txn.delete(t);
+      }
+
+      for (final t in tables) {
+        final rows = payload[t] as List;
+        for (final raw in rows) {
+          if (raw is Map<String, dynamic>) {
+            await txn.insert(t, raw);
+          } else if (raw is Map) {
+            await txn.insert(t, Map<String, dynamic>.from(raw));
+          }
+        }
+      }
+    });
+
+    await _ensureV3Tables(db);
+    currentUser = null;
   }
 
   Future<void> createRepairTicket({
